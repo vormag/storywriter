@@ -47,16 +47,33 @@ async function performAtomicWrite(target, content) {
   }
 }
 
-export async function atomicWrite(target, content) {
+async function queueFileOperation(target, expectedContent, perform) {
   const key = path.resolve(target).toLocaleLowerCase()
   const previous = writeQueues.get(key) ?? Promise.resolve()
-  const operation = previous.catch(() => {}).then(() => performAtomicWrite(target, content))
+  const operation = previous.catch(() => {}).then(async () => {
+    if (expectedContent !== undefined) {
+      const current = await fs.readFile(target, 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error
+        return null
+      })
+      if (current !== expectedContent) throw new Error('The document changed. Read the current version and try again.')
+    }
+    await perform()
+  })
   writeQueues.set(key, operation)
   try {
     await operation
   } finally {
     if (writeQueues.get(key) === operation) writeQueues.delete(key)
   }
+}
+
+export function atomicWrite(target, content, { expectedContent } = {}) {
+  return queueFileOperation(target, expectedContent, () => performAtomicWrite(target, content))
+}
+
+export function removeFile(target, { expectedContent } = {}) {
+  return queueFileOperation(target, expectedContent, () => fs.unlink(target))
 }
 
 export async function readJson(target, fallback) {

@@ -229,6 +229,14 @@ Edit mode provides:
 
 **Rearrange** sorts by date, then time, while preserving original order when both are equal. Timeline mode is remembered per project.
 
+## Structure planner
+
+Choose **New → Structure page** in the project tree and select a Lore folder. Open the page in Lore and use **Add substructure** to nest a plan under any existing structure. Each structure has a name and its own 3-point or 7-point format. For example, a 3-point story can contain a 3-point saga with several 7-point arcs.
+
+In **Edit**, add an optional Markdown summary and a Markdown description for each point. The editor shows how many point descriptions are complete. **View** displays each structure as a row of colored points, with substructures aligned beneath their parent. Select a point to edit its description or select the structure name to edit its summary. A hollow dot marks a point that still needs a description.
+
+A structure page uses the `.structure.md` extension and lives in `lore/` or one of its subfolders. The document contains the top-level structure, its substructures, and their descriptions. Enable `read_structure` and `edit_structure` in an agent's configuration to let it work with the documents.
+
 AI timeline edits rearrange events automatically. If the timeline is open when an AI tool changes it, the view refreshes.
 
 ## AI assistants
@@ -304,6 +312,8 @@ Tools are granted per agent:
 | `edit_lore` | Replace exact text in an existing lore page. Ambiguous matches fail unless `replace_all: true`. |
 | `read_timeline` | Read timeline rows with row index, date, time, event, lore path, and a short row SHA event id. |
 | `edit_timeline` | Add timeline events and remove timeline rows by event id, then sort the result. |
+| `read_structure` | Read all structure documents or a single document by path, including structure IDs and numbered point descriptions. |
+| `edit_structure` | Create a structure document, add a substructure, update fields or points by ID, or remove a structure and its descendants. |
 | `select_range` | Open a story/lore file and select an exact visible text occurrence. |
 | `get_summary` | Generate or return a cached file summary. |
 | `view_image` | Inspect an image under `assets/` and return a concise visual description. |

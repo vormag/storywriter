@@ -1,10 +1,19 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { SUMMARIES_DIRECTORY } from './constants.js'
-import { resolveProjectPath } from './projectService.js'
-import { atomicWrite, pathExists, readJson } from './storage.js'
+import { getActiveRoot, listStructureDocuments, resolveProjectPath, structureDocumentPath } from './projectService.js'
+import { atomicWrite, pathExists, readJson, removeFile } from './storage.js'
 import { normalizeRelative } from './utils.js'
+import {
+  hasExtraPointDescriptions,
+  isStructureDocument,
+  parseStructurePlan,
+  resizeStructurePoints,
+  serializeStructurePlan,
+  STRUCTURE_POINTS,
+  subtreeEnd
+} from '../shared/structurePlanner.js'
 
 const MAX_READ_LINES = 500
 const MAX_FIND_RESULTS = 100
@@ -28,6 +37,8 @@ const TOOL_NAMES = new Set([
   'edit_lore',
   'read_timeline',
   'edit_timeline',
+  'read_structure',
+  'edit_structure',
   'select_range',
   'get_summary',
   'view_image'
@@ -189,6 +200,36 @@ const DEFINITIONS = {
       items: { type: 'string' }
     }
   }),
+  read_structure: tool('read_structure', 'Read structures with their document paths, stable IDs, parent IDs, summaries, and numbered points.', {
+    path: { type: 'string', description: 'Optional .structure.md page under lore/. Omit to read all structures.' }
+  }),
+  edit_structure: {
+    ...tool('edit_structure', 'Read the plan first for IDs, paths, and point numbers. For update, send operation, the target structure id, and only the fields to change. Omit parent_id and category. For add, send title and size, plus parent_id only when creating a child. For remove, send the target id. Removal also deletes descendants.', {
+      operation: { type: 'string', enum: ['add', 'update', 'remove'], description: 'Use update to edit an existing structure in place.' },
+      id: { type: 'string', description: 'Structure ID. Required for update and remove.' },
+      path: { type: 'string', description: 'Optional existing document path for adding a child, updating, or removing.' },
+      parent_id: { type: 'string', description: 'Include only for add when nesting under an existing structure. Omit for update, remove, and new top-level pages.' },
+      category: { type: 'string', description: 'Include only for add when creating a top-level page. Defaults to lore.' },
+      title: { type: 'string', description: 'A single-line structure name. Required for add.' },
+      size: { type: 'integer', enum: [3, 7], description: 'Number of points. Required for add.' },
+      summary: { type: 'string', description: 'Optional Markdown summary. Use an empty string to clear it.' },
+      points: {
+        type: 'array',
+        description: 'Point descriptions to set. Supply all points when creating a complete structure. Use target-format numbering when changing size.',
+        items: {
+          type: 'object',
+          properties: {
+            number: { type: 'integer', minimum: 1, maximum: 7 },
+            description: { type: 'string', description: 'Markdown point description.' }
+          },
+          required: ['number', 'description'],
+          additionalProperties: false
+        }
+      },
+      discard_points: { type: 'boolean', description: 'Allow a 7-to-3 change to discard descriptions outside Hook, Midpoint, and Resolution.' }
+    }, ['operation']),
+    strict: false
+  },
   select_range: tool('select_range', 'Open a story or lore file, select exact visible text in the editor, and scroll it into view. Use text without Markdown formatting markers.', {
     path: { type: 'string', description: 'Project-relative story or lore Markdown path.' },
     text: { type: 'string', description: 'Exact visible text to select.' },
@@ -267,6 +308,7 @@ async function readRange(args) {
 
 async function writeMarkdown(args, scope) {
   const relative = scope === 'story' ? storyPath(args.path) : markdownPath(args.path, ['lore'])
+  if (isStructureDocument(relative)) throw new Error('Use edit_structure to change a structure page.')
   const target = resolveProjectPath(relative)
   const exists = await pathExists(target)
   if (exists && args.overwrite !== true) throw new Error(`File already exists: ${relative}. Set overwrite to true to replace it, or use the edit tool for a targeted change.`)
@@ -278,6 +320,7 @@ async function writeMarkdown(args, scope) {
 
 async function editMarkdown(args, scope) {
   const relative = scope === 'story' ? storyPath(args.path) : markdownPath(args.path, ['lore'])
+  if (isStructureDocument(relative)) throw new Error('Use edit_structure to change a structure page.')
   const target = resolveProjectPath(relative)
   if (!await pathExists(target)) throw new Error(`File not found: ${relative}. Use the write tool to create it.`)
 
@@ -456,6 +499,115 @@ async function editTimeline(args) {
   }
 }
 
+function structureProjectRoot(context) {
+  const root = getActiveRoot()
+  if (context?.projectRoot && context.projectRoot !== root) {
+    throw new Error('The project changed during this agent request.')
+  }
+  return root
+}
+
+async function loadStructureDocuments(root, relative) {
+  const paths = await listStructureDocuments(root)
+  if (relative !== undefined && !paths.includes(relative)) throw new Error('Structure document was not found.')
+  return Promise.all((relative === undefined ? paths : [relative]).map(async file => {
+    const target = path.join(root, file)
+    const content = await fs.readFile(target, 'utf8')
+    try {
+      return { file, target, content, structures: parseStructurePlan(content) }
+    } catch (error) {
+      throw new Error(`${file}: ${error.message}`, { cause: error })
+    }
+  }))
+}
+
+function describeStructure({ id, parentId, depth, title, size, summary, points }) {
+  return {
+    id, parentId, depth, title, size, summary,
+    points: STRUCTURE_POINTS[size].map((label, index) => ({ number: index + 1, label, description: points[index] }))
+  }
+}
+
+async function readStructure(args, context) {
+  const documents = await loadStructureDocuments(structureProjectRoot(context), args.path)
+  return {
+    structures: documents.flatMap(({ file, structures }) =>
+      structures.map(item => ({ path: file, ...describeStructure(item) })))
+  }
+}
+
+function applyStructureFields(current, args) {
+  const { title = current.title, size = current.size, summary = current.summary } = args
+  if (typeof title !== 'string' || /[\r\n]/.test(title) || (!title.trim() && args.title !== undefined)) {
+    throw new Error('Provide a non-empty, single-line title.')
+  }
+  if (size !== 3 && size !== 7) throw new Error('Structure size must be 3 or 7.')
+  if (typeof summary !== 'string') throw new Error('Summary must be a string.')
+  if (size === 3 && hasExtraPointDescriptions(current.points) && args.discard_points !== true) {
+    throw new Error('Switching to 3 points would discard point descriptions. Set discard_points to true to proceed.')
+  }
+
+  const points = current.points.length ? resizeStructurePoints(current.points, size) : Array(size).fill('')
+  const supplied = args.points === undefined ? [] : args.points
+  if (!Array.isArray(supplied)) throw new Error('Points must be an array.')
+  const seen = new Set()
+  for (const point of supplied) {
+    const { number, description } = point ?? {}
+    if (!Number.isInteger(number) || number < 1 || number > size || typeof description !== 'string' || seen.has(number)) {
+      throw new Error(`Provide unique point numbers from 1 to ${size} with string descriptions.`)
+    }
+    seen.add(number)
+    points[number - 1] = description
+  }
+  return { ...current, title: args.title === undefined ? title : title.trim(), size, summary, points }
+}
+
+async function editStructure(args, context) {
+  const { operation } = args
+  if (!['add', 'update', 'remove'].includes(operation)) throw new Error('Choose add, update, or remove.')
+  if (operation === 'add' && args.title === undefined) throw new Error('A title is required to add a structure.')
+  const root = structureProjectRoot(context)
+
+  if (operation === 'add' && args.parent_id == null) {
+    if (args.path !== undefined) throw new Error('New top-level structures are assigned their own document path.')
+    const structure = applyStructureFields({ id: randomUUID(), depth: 0, parentId: null, summary: '', points: [] }, args)
+    const file = structureDocumentPath(structure.title, args.category)
+    await atomicWrite(path.join(root, file), serializeStructurePlan([structure]), { expectedContent: null })
+    notify('project-changed', { path: file, root })
+    return { path: file, operation, structure: describeStructure(structure) }
+  }
+
+  if (args.category !== undefined) throw new Error('Category is only supported when creating a page.')
+  const id = operation === 'add' ? args.parent_id : args.id
+  const documents = await loadStructureDocuments(root, args.path)
+  const document = documents.find(({ structures }) => structures.some(item => item.id === id))
+  if (!document) throw new Error(operation === 'add' ? 'Parent structure ID was not found.' : 'Structure ID was not found.')
+  const { file, target, content, structures } = document
+  const index = structures.findIndex(item => item.id === id)
+  let result
+
+  if (operation === 'add') {
+    const added = applyStructureFields({
+      id: randomUUID(), parentId: id, depth: structures[index].depth + 1, summary: '', points: []
+    }, args)
+    structures.splice(subtreeEnd(structures, index), 0, added)
+    result = { structure: describeStructure(added) }
+  } else if (operation === 'remove') {
+    const removed = structures.splice(index, subtreeEnd(structures, index) - index)
+    result = { removed: removed.map(item => item.id) }
+  } else {
+    structures[index] = applyStructureFields(structures[index], args)
+    result = { structure: describeStructure(structures[index]) }
+  }
+
+  if (getActiveRoot() !== root) throw new Error('The project changed during this agent request.')
+  const removedDocument = structures.length === 0
+  if (removedDocument) await removeFile(target, { expectedContent: content })
+  else await atomicWrite(target, serializeStructurePlan(structures), { expectedContent: content })
+  notify('project-changed', { path: file, root, removedDocument })
+  return { path: file, operation, ...result }
+}
+
 async function selectRange(args) {
   const relative = markdownPath(args.path)
   const text = String(args.text ?? '')
@@ -545,6 +697,8 @@ const HANDLERS = {
   edit_lore: args => editMarkdown(args, 'lore'),
   read_timeline: readTimelineRows,
   edit_timeline: editTimeline,
+  read_structure: readStructure,
+  edit_structure: editStructure,
   select_range: selectRange,
   get_summary: getSummary,
   view_image: viewImage

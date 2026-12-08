@@ -8,8 +8,14 @@ import {
   updateRecent,
   updateWorkspacePreferences as saveWorkspacePreferences
 } from './settingsService.js'
-import { atomicWrite, pathExists, readJson } from './storage.js'
+import { atomicWrite, pathExists, readJson, removeFile } from './storage.js'
 import { normalizeRelative, slugify } from './utils.js'
+import {
+  isStructureDocument,
+  parseStructurePlan,
+  serializeStructurePlan,
+  STRUCTURE_EXTENSION
+} from '../shared/structurePlanner.js'
 
 let activeRoot = null
 let activeProject = null
@@ -63,7 +69,8 @@ async function scanLoreDirectory(absoluteDirectory, relativeDirectory) {
         children: await scanLoreDirectory(absolutePath, relativePath)
       })
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
-      const fallback = path.basename(entry.name, '.md').replaceAll('_', ' ')
+      const suffix = isStructureDocument(relativePath) ? STRUCTURE_EXTENSION : '.md'
+      const fallback = entry.name.slice(0, -suffix.length).replaceAll('_', ' ')
       result.push({
         id: relativePath,
         path: relativePath,
@@ -86,6 +93,7 @@ async function scanAgentsDirectory(absoluteDirectory) {
       id: relativePath,
       path: relativePath,
       label: String(config?.name || path.basename(entry.name, '.json')).trim(),
+      tools: Array.isArray(config?.tools) ? config.tools : [],
       kind: 'agent'
     })
   }
@@ -121,6 +129,21 @@ async function scanAssetsDirectory(absoluteDirectory, relativeDirectory = 'asset
     }
   }
   return result
+}
+
+export async function listStructureDocuments(root = getActiveRoot()) {
+  const files = await collectMarkdownFiles(path.join(root, 'lore'))
+  return files.map(file => normalizeRelative(path.relative(root, file))).filter(isStructureDocument)
+}
+
+export function structureDocumentPath(title, category = 'lore') {
+  const folder = normalizeRelative(category)
+  if ((folder !== 'lore' && !folder.startsWith('lore/')) ||
+      folder.split('/').some(segment => !segment || segment === '.' || segment === '..')) {
+    throw new Error('Choose a folder inside Lore.')
+  }
+  const slug = Array.from(slugify(title)).slice(0, 40).join('')
+  return `${folder}/${slug}${STRUCTURE_EXTENSION}`
 }
 
 async function buildProjectSnapshot() {
@@ -312,6 +335,16 @@ export async function updateProjectTypography(payload = {}) {
 
 export async function createEntry(payload) {
   const kind = payload?.kind
+  if (kind === 'structure') {
+    const title = String(payload.title ?? '').trim()
+    const size = payload.size
+    if (!title || /[\r\n]/.test(title)) throw new Error('Provide a non-empty, single-line title.')
+    if (size !== 3 && size !== 7) throw new Error('Structure size must be 3 or 7.')
+    const structure = { id: randomUUID(), depth: 0, title, size, summary: '', points: Array(size).fill('') }
+    const relative = structureDocumentPath(title, payload.category)
+    await atomicWrite(resolveProjectPath(relative), serializeStructurePlan([structure]), { expectedContent: null })
+    return { path: relative, project: await buildProjectSnapshot() }
+  }
   if (kind === 'chapter') {
     const snapshot = await buildProjectSnapshot()
     const next = Math.max(0, ...snapshot.tree.story.map(item => item.index)) + 1
@@ -474,9 +507,22 @@ export async function renameEntry(payload) {
   const target = resolveProjectPath(relativePath)
   const stat = await fs.stat(target)
   const parent = path.posix.dirname(relativePath)
-  const nextBase = stat.isDirectory() ? slugify(newName) : `${slugify(newName)}.md`
+  const suffix = isStructureDocument(relativePath) ? STRUCTURE_EXTENSION : '.md'
+  const nextBase = stat.isDirectory() ? slugify(newName) : `${slugify(newName)}${suffix}`
   const nextRelative = `${parent}/${nextBase}`
   const nextTarget = resolveProjectPath(nextRelative)
+  if (isStructureDocument(relativePath)) {
+    if (/[\r\n]/.test(newName)) throw new Error('Provide a single-line name.')
+    const structures = parseStructurePlan(await fs.readFile(target, 'utf8'))
+    structures[0].title = newName
+    if (nextRelative !== relativePath) {
+      if (await pathExists(nextTarget)) throw new Error('An item with that name already exists.')
+      await fs.rename(target, nextTarget)
+    }
+    await atomicWrite(nextTarget, serializeStructurePlan(structures))
+    if (nextRelative !== relativePath) await rewriteRelativeLinks(relativePath, nextRelative)
+    return { path: nextRelative, project: await buildProjectSnapshot() }
+  }
   if (await pathExists(nextTarget)) throw new Error('An item with that name already exists.')
   await fs.rename(target, nextTarget)
   if (stat.isFile()) {
@@ -492,10 +538,12 @@ export async function renameEntry(payload) {
 
 export async function deleteEntry(relativePath) {
   const relative = normalizeRelative(relativePath)
-  if (relative === 'TIMELINE.md' || relative === 'story' || relative === 'lore' || relative === 'agents' || relative === 'assets') {
+  if (['TIMELINE.md', 'story', 'lore', 'agents', 'assets'].includes(relative)) {
     throw new Error('That project item cannot be deleted.')
   }
-  await fs.rm(resolveProjectPath(relative), { recursive: true, force: false })
+  const target = resolveProjectPath(relative)
+  if (isStructureDocument(relative)) await removeFile(target)
+  else await fs.rm(target, { recursive: true, force: false })
   return buildProjectSnapshot()
 }
 
@@ -521,6 +569,7 @@ export async function writeDocument(payload) {
   const isAgent = relative.startsWith('agents/') && relative.toLowerCase().endsWith('.json')
   if (!isMarkdown && !isAgent) throw new Error('That project document cannot be saved.')
   const content = String(payload.content ?? '')
+  if (isStructureDocument(relative)) parseStructurePlan(content)
   if (isAgent) {
     const config = JSON.parse(content)
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid agent configuration.')

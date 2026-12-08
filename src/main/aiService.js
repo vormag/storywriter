@@ -34,6 +34,11 @@ function summarizeToolCall(name, args, output) {
       return `Read timeline (${result.metadata?.eventCount ?? 0} events)`
     case 'edit_timeline':
       return `Edited timeline (+${result.added ?? 0}, -${result.removed ?? 0})`
+    case 'read_structure':
+      return `Read structure plan (${result.structures?.length ?? 0} structures)`
+    case 'edit_structure':
+      if (result.operation === 'remove') return `Removed ${result.removed.length} structure(s)`
+      return `${result.operation === 'add' ? 'Added' : 'Updated'} structure ${result.structure.title}`
     case 'select_range':
       return `Selected text in ${path}`
     case 'get_summary':
@@ -87,6 +92,7 @@ function isAbortError(error) {
 }
 
 export async function sendAiMessage(payload = {}, options = {}) {
+  const projectRoot = getActiveRoot()
   const apiKey = await getOpenAiKey()
   if (!apiKey) throw new Error('No OpenAI API key is configured.')
 
@@ -173,7 +179,7 @@ export async function sendAiMessage(payload = {}, options = {}) {
       try {
         if (!enabledTools.has(call.name)) throw new Error(`Tool is not enabled for this agent: ${call.name}`)
         args = JSON.parse(call.arguments || '{}')
-        output = { ok: true, result: await executeAiTool(call.name, args, { client }) }
+        output = { ok: true, result: await executeAiTool(call.name, args, { client, projectRoot }) }
       } catch (error) {
         output = { ok: false, error: error.message || 'Tool execution failed.' }
       }

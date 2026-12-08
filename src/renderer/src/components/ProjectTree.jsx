@@ -57,6 +57,7 @@ export default function ProjectTree({
   onOpen,
   onCreateChapter,
   onCreateLore,
+  onCreateStructure,
   onCreateCategory,
   onCreateAgent,
   onRename,
@@ -113,6 +114,7 @@ export default function ProjectTree({
       <Menu anchorEl={addAnchor} open={Boolean(addAnchor)} onClose={() => setAddAnchor(null)}>
         <MenuItem onClick={() => { setAddAnchor(null); onCreateChapter() }}>Chapter</MenuItem>
         <MenuItem onClick={() => { setAddAnchor(null); onCreateLore(selected?.kind === 'folder' ? selected.path : null) }}>Lore page</MenuItem>
+        <MenuItem onClick={() => { setAddAnchor(null); onCreateStructure(selected?.kind === 'folder' ? selected.path : 'lore') }}>Structure page</MenuItem>
         <MenuItem onClick={() => { setAddAnchor(null); onCreateCategory() }}>Lore category</MenuItem>
         <MenuItem onClick={() => { setAddAnchor(null); onCreateAgent() }}>Agent</MenuItem>
       </Menu>

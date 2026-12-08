@@ -51,6 +51,7 @@ export default function AssistantPanel({
   initialConversationId,
   onConversationChange,
   onBeforeSend,
+  onSendStateChange,
   editorContext,
   onNavigate,
   onConfiguredChange
@@ -182,6 +183,7 @@ export default function AssistantPanel({
 
     setInput('')
     setBusy(true)
+    onSendStateChange?.(selectedAgent, true)
     const requestId = crypto.randomUUID()
     const withUserMessage = [...messages, { role: 'user', text: message }]
     activeChatRef.current = { requestId, messages: [...withUserMessage] }
@@ -236,6 +238,7 @@ export default function AssistantPanel({
       setMessages(current => [...current, { role: 'error', text: error.message || 'The request failed.' }])
     } finally {
       if (activeChatRef.current?.requestId === requestId) activeChatRef.current = null
+      onSendStateChange?.(selectedAgent, false)
       setBusy(false)
     }
   }

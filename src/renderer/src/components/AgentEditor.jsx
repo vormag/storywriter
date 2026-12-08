@@ -20,6 +20,8 @@ const AVAILABLE_TOOLS = [
   ['edit_lore', 'Edit lore'],
   ['read_timeline', 'Read timeline'],
   ['edit_timeline', 'Edit timeline'],
+  ['read_structure', 'Read structure plan'],
+  ['edit_structure', 'Edit structure plan'],
   ['select_range', 'Select text in editor'],
   ['get_summary', 'Get file summaries'],
   ['view_image', 'View images']

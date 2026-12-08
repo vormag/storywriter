@@ -1,4 +1,5 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit'
+import { isStructureDocument, structureTitle } from '../../../shared/structurePlanner'
 
 const api = () => window.storywriter
 
@@ -24,9 +25,10 @@ export const loadDocument = createAsyncThunk('workspace/loadDocument', path => a
 export const saveActiveDocument = createAsyncThunk(
   'workspace/saveActiveDocument',
   async (_, { getState }) => {
-    const { activePath, content } = getState().workspace
+    const { project, activePath, content } = getState().workspace
     if (!activePath) return null
-    return api().writeDocument({ path: activePath, content })
+    const saved = await api().writeDocument({ path: activePath, content })
+    return { ...saved, root: project?.root, path: activePath, content }
   }
 )
 
@@ -64,6 +66,22 @@ function errorMessage(action) {
   return action.error?.message || 'The operation failed.'
 }
 
+function findLorePage(items, path) {
+  for (const item of items || []) {
+    if (item.path === path) return item
+    if (item.children && path.startsWith(`${item.path}/`)) return findLorePage(item.children, path)
+  }
+  return undefined
+}
+
+function clearDocument(state) {
+  state.activePath = null
+  state.content = ''
+  state.wordCount = 0
+  state.dirty = false
+  state.saveStatus = 'idle'
+}
+
 const workspaceSlice = createSlice({
   name: 'workspace',
   initialState,
@@ -77,11 +95,19 @@ const workspaceSlice = createSlice({
       state.wordCount = action.payload.wordCount ?? state.wordCount
       state.dirty = true
       state.saveStatus = 'unsaved'
+      if (isStructureDocument(state.activePath)) {
+        const document = findLorePage(state.project?.tree.lore, state.activePath)
+        if (document) document.label = structureTitle(state.content) || 'Untitled structure'
+      }
       if (state.activePath?.startsWith('agents/') && state.project?.tree.agents) {
         try {
-          const name = String(JSON.parse(state.content).name || '').trim()
+          const config = JSON.parse(state.content)
+          const name = String(config.name || '').trim()
           const agent = state.project.tree.agents.find(item => item.path === state.activePath)
-          if (agent && name) agent.label = name
+          if (agent) {
+            if (name) agent.label = name
+            if (Array.isArray(config.tools)) agent.tools = config.tools
+          }
         } catch {
           // The agent editor will surface malformed external JSON.
         }
@@ -104,6 +130,9 @@ const workspaceSlice = createSlice({
     },
     clearError(state) {
       state.error = null
+    },
+    clearActiveDocument(state, { payload }) {
+      if (state.activePath === payload) clearDocument(state)
     },
     closeProject(state) {
       state.project = null
@@ -140,7 +169,8 @@ const workspaceSlice = createSlice({
       .addCase(saveActiveDocument.pending, state => {
         state.saveStatus = 'saving'
       })
-      .addCase(saveActiveDocument.fulfilled, state => {
+      .addCase(saveActiveDocument.fulfilled, (state, { payload }) => {
+        if (payload?.root !== state.project?.root || payload?.path !== state.activePath || payload?.content !== state.content) return
         state.dirty = false
         state.saveStatus = 'saved'
       })
@@ -167,10 +197,7 @@ const workspaceSlice = createSlice({
       .addCase(deleteEntry.fulfilled, (state, action) => {
         state.project = action.payload.project
         if (state.activePath === action.payload.path || state.activePath?.startsWith(`${action.payload.path}/`)) {
-          state.activePath = null
-          state.content = ''
-          state.dirty = false
-          state.saveStatus = 'idle'
+          clearDocument(state)
         }
       })
       .addCase(persistPreferences.fulfilled, (state, action) => {
@@ -203,5 +230,5 @@ const workspaceSlice = createSlice({
   }
 })
 
-export const { setDraft, setPreferences, clearError, closeProject } = workspaceSlice.actions
+export const { setDraft, setPreferences, clearError, closeProject, clearActiveDocument } = workspaceSlice.actions
 export default workspaceSlice.reducer

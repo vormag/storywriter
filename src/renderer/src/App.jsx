@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useDispatch, useSelector } from 'react-redux'
+import { useDispatch, useSelector, useStore } from 'react-redux'
 import {
   FiCheck,
   FiChevronLeft,
@@ -36,10 +36,13 @@ import {
 import ProjectTree from './components/ProjectTree'
 import DocumentEditor from './components/DocumentEditor'
 import TimelineEditor from './components/TimelineEditor'
+import StructurePlanner from './components/StructurePlanner'
+import { isStructureDocument } from '../../shared/structurePlanner'
 import AssistantPanel from './components/AssistantPanel'
 import AgentEditor from './components/AgentEditor'
 import Welcome from './components/Welcome'
 import {
+  clearActiveDocument,
   clearError,
   closeProject,
   createEntry,
@@ -156,10 +159,12 @@ function resolveProjectLink(href, sourcePath) {
 
 function TextDialog({ dialog, loreFolders, onClose, onSubmit }) {
   const [value, setValue] = useState(dialog?.initial || '')
-  const [category, setCategory] = useState(dialog?.category || loreFolders[0]?.path || 'lore/notes')
+  const structure = dialog.type === 'structure'
+  const [category, setCategory] = useState(dialog.category || (structure ? 'lore' : loreFolders[0]?.path || 'lore/notes'))
+  const [size, setSize] = useState(3)
   const submit = event => {
     event.preventDefault()
-    onSubmit({ value: value.trim(), category })
+    onSubmit({ value: value.trim(), category, size })
   }
 
   return (
@@ -168,10 +173,17 @@ function TextDialog({ dialog, loreFolders, onClose, onSubmit }) {
         <DialogTitle>{dialog.title}</DialogTitle>
         <DialogContent sx={{ display: 'grid', gap: 1.5, pt: '8px !important' }}>
           <TextField autoFocus label={dialog.label || 'Name'} value={value} onChange={event => setValue(event.target.value)} />
-          {dialog.type === 'lore' && (
+          {structure && (
+            <TextField select label="Format" value={size} onChange={event => setSize(Number(event.target.value))}>
+              <MenuItem value={3}>3-point</MenuItem>
+              <MenuItem value={7}>7-point</MenuItem>
+            </TextField>
+          )}
+          {(structure || dialog.type === 'lore') && (
             <TextField select label="Category" value={category} onChange={event => setCategory(event.target.value)}>
-              {loreFolders.map(folder => <MenuItem key={folder.path} value={folder.path}>{folder.label}</MenuItem>)}
-              {!loreFolders.length && <MenuItem value="lore/notes">notes</MenuItem>}
+              {structure && <MenuItem value="lore">Lore</MenuItem>}
+              {loreFolders.map(folder => <MenuItem key={folder.path} value={folder.path}>{structure ? folder.path.slice(5) : folder.label}</MenuItem>)}
+              {!structure && !loreFolders.length && <MenuItem value="lore/notes">notes</MenuItem>}
             </TextField>
           )}
         </DialogContent>
@@ -344,6 +356,8 @@ export default function App({ themeMode, onThemeToggle }) {
   const [editorSelection, setEditorSelection] = useState(null)
   const [searchScope, setSearchScope] = useState(null)
   const [documentRevision, setDocumentRevision] = useState(0)
+  const [structureAgentRoot, setStructureAgentRoot] = useState(null)
+  const store = useStore()
   const [resizingPanel, setResizingPanel] = useState(null)
   const viewSaveTimerRef = useRef(null)
   const pendingViewSaveRef = useRef(null)
@@ -419,9 +433,12 @@ export default function App({ themeMode, onThemeToggle }) {
     if (!workspace.project) return undefined
     const unsubscribeChanged = window.storywriter.onAiProjectChanged(async payload => {
       try {
+        if (payload?.root && payload.root !== store.getState().workspace.project?.root) return
         await dispatch(refreshProject()).unwrap()
-        if (payload?.path === workspace.activePath) {
-          await dispatch(loadDocument(payload.path)).unwrap()
+        const current = store.getState().workspace
+        if (payload?.path === current.activePath && (!payload.root || payload.root === current.project?.root)) {
+          if (payload.removedDocument) dispatch(clearActiveDocument(payload.path))
+          else await dispatch(loadDocument(payload.path)).unwrap()
           setDocumentRevision(value => value + 1)
         }
       } catch (error) {
@@ -441,7 +458,7 @@ export default function App({ themeMode, onThemeToggle }) {
       unsubscribeChanged()
       unsubscribeSelect()
     }
-  }, [dispatch, workspace.project, workspace.activePath, workspace.dirty])
+  }, [dispatch, store, workspace.project, workspace.activePath, workspace.dirty])
 
   const openDocument = async path => {
     if (path === workspace.activePath) return
@@ -603,19 +620,32 @@ export default function App({ themeMode, onThemeToggle }) {
     dispatch(updateProjectTypography(typography))
   }
 
-  const submitTextDialog = ({ value, category }) => {
+  const dispatchAfterPlannerSave = async action => {
+    const current = store.getState().workspace
+    if (isStructureDocument(current.activePath) && current.dirty) {
+      const result = await dispatch(saveActiveDocument())
+      if (saveActiveDocument.rejected.match(result)) return
+    }
+    return dispatch(action)
+  }
+
+  const submitTextDialog = async ({ value, category, size }) => {
     const dialog = textDialog
     setTextDialog(null)
-    if (dialog.type === 'project') dispatch(createProject(value))
-    if (dialog.type === 'category') dispatch(createEntry({ kind: 'category', title: value }))
-    if (dialog.type === 'lore') dispatch(createEntry({ kind: 'lore', title: value, category }))
-    if (dialog.type === 'agent') dispatch(createEntry({ kind: 'agent', title: value }))
-    if (dialog.type === 'rename') dispatch(renameEntry({ path: dialog.item.path, newName: value }))
+    if (dialog.type === 'project') dispatchAfterPlannerSave(createProject(value))
+    if (dialog.type === 'category') dispatchAfterPlannerSave(createEntry({ kind: 'category', title: value }))
+    if (dialog.type === 'lore') dispatchAfterPlannerSave(createEntry({ kind: 'lore', title: value, category }))
+    if (dialog.type === 'structure') {
+      const result = await dispatchAfterPlannerSave(createEntry({ kind: 'structure', title: value, category, size }))
+      if (createEntry.fulfilled.match(result)) persistPreference({ structureMode: 'edit' })
+    }
+    if (dialog.type === 'agent') dispatchAfterPlannerSave(createEntry({ kind: 'agent', title: value }))
+    if (dialog.type === 'rename') dispatchAfterPlannerSave(renameEntry({ path: dialog.item.path, newName: value }))
     if (dialog.type === 'commit') runGit('commit', value)
   }
 
   const confirmDelete = () => {
-    if (deleteTarget) dispatch(deleteEntry(deleteTarget.path))
+    if (deleteTarget) dispatchAfterPlannerSave(deleteEntry(deleteTarget.path))
     setDeleteTarget(null)
   }
 
@@ -639,6 +669,7 @@ export default function App({ themeMode, onThemeToggle }) {
   }
 
   const isTimeline = workspace.activePath === 'TIMELINE.md'
+  const isStructurePlanner = isStructureDocument(workspace.activePath)
   const isAgent = /^agents\/.*\.json$/i.test(workspace.activePath || '')
   const isAsset = /^assets\/.*\.(?:jpe?g|png|gif|webp|avif|svg)$/i.test(workspace.activePath || '')
 
@@ -661,12 +692,12 @@ export default function App({ themeMode, onThemeToggle }) {
             <IconButton size="small" onClick={onThemeToggle}>{themeMode === 'dark' ? <FiSun size={iconSize} /> : <FiMoon size={iconSize} />}</IconButton>
           </Tooltip>
           <Tooltip title="New project"><IconButton size="small" onClick={() => setTextDialog({ type: 'project', title: 'New project', label: 'Project title' })}><FiFolderPlus size={iconSize} /></IconButton></Tooltip>
-          <Tooltip title="Open project"><IconButton size="small" onClick={() => dispatch(openProject())}><FiFolder size={iconSize} /></IconButton></Tooltip>
+          <Tooltip title="Open project"><IconButton size="small" onClick={() => dispatchAfterPlannerSave(openProject())}><FiFolder size={iconSize} /></IconButton></Tooltip>
           <Tooltip title="Toggle assistant"><IconButton size="small" onClick={() => {
             const next = !rightOpen
             persistPreference({ rightOpen: next })
           }}><FiMessageSquare size={iconSize} /></IconButton></Tooltip>
-          <Tooltip title="Close project"><IconButton size="small" onClick={() => dispatch(closeProject())}><FiX size={iconSize} /></IconButton></Tooltip>
+          <Tooltip title="Close project"><IconButton size="small" onClick={() => dispatchAfterPlannerSave(closeProject())}><FiX size={iconSize} /></IconButton></Tooltip>
         </Toolbar>
       </AppBar>
       <Box
@@ -680,8 +711,9 @@ export default function App({ themeMode, onThemeToggle }) {
             project={workspace.project}
             activePath={workspace.activePath}
             onOpen={openDocument}
-            onCreateChapter={() => dispatch(createEntry({ kind: 'chapter' }))}
+            onCreateChapter={() => dispatchAfterPlannerSave(createEntry({ kind: 'chapter' }))}
             onCreateLore={category => setTextDialog({ type: 'lore', title: 'New lore page', category })}
+            onCreateStructure={category => setTextDialog({ type: 'structure', title: 'New structure page', category })}
             onCreateCategory={() => setTextDialog({ type: 'category', title: 'New lore category' })}
             onCreateAgent={() => setTextDialog({ type: 'agent', title: 'New agent', label: 'Agent name' })}
             onRename={item => setTextDialog({ type: 'rename', title: 'Rename', initial: item.label, action: 'Rename', item })}
@@ -716,6 +748,18 @@ export default function App({ themeMode, onThemeToggle }) {
               onChange={(content, wordCount) => dispatch(setDraft({ content, wordCount }))}
             />
           )}
+          {isStructurePlanner && (
+            <StructurePlanner
+              key={`${workspace.project.root}-${workspace.activePath}-${documentRevision}`}
+              content={workspace.content}
+              mode={workspace.preferences.structureMode || 'view'}
+              onModeChange={structureMode => persistPreference({ structureMode })}
+              saveStatus={workspace.saveStatus}
+              editingLocked={structureAgentRoot === workspace.project.root}
+              onRemoveDocument={() => dispatchAfterPlannerSave(deleteEntry(workspace.activePath))}
+              onChange={(content, wordCount) => dispatch(setDraft({ content, wordCount }))}
+            />
+          )}
           {workspace.activePath && isAgent && (
             <AgentEditor
               key={workspace.activePath}
@@ -727,7 +771,7 @@ export default function App({ themeMode, onThemeToggle }) {
           {workspace.activePath && isAsset && (
             <ImageViewer path={workspace.activePath} />
           )}
-          {workspace.activePath && !isTimeline && !isAgent && !isAsset && (
+          {workspace.activePath && !isTimeline && !isStructurePlanner && !isAgent && !isAsset && (
             <DocumentEditor
               key={`${workspace.activePath}-${workspace.project.marker.typography?.fontFamily || 'Literata'}-${workspace.project.marker.typography?.baseSize || 16}-${documentRevision}`}
               filePath={workspace.activePath}
@@ -780,6 +824,13 @@ export default function App({ themeMode, onThemeToggle }) {
             agents={workspace.project.tree.agents || []}
             initialConversationId={workspace.preferences.lastConversationId || null}
             onConversationChange={lastConversationId => persistPreference({ lastConversationId })}
+            onSendStateChange={(agentPath, sending) => {
+              const agent = workspace.project.tree.agents.find(item => item.path === agentPath)
+              if (agent?.tools?.includes('edit_structure')) {
+                const root = workspace.project.root
+                setStructureAgentRoot(current => sending ? root : current === root ? null : current)
+              }
+            }}
             onBeforeSend={() => workspace.dirty ? dispatch(saveActiveDocument()).unwrap() : Promise.resolve()}
             editorContext={{
               activeFile: workspace.activePath,

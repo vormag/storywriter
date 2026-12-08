@@ -90,6 +90,7 @@ My Novel/
 │   ├── chapter_001.md
 │   └── chapter_002.md
 ├── lore/
+│   ├── story.structure.md
 │   ├── characters/
 │   │   └── mara.md
 │   └── places/

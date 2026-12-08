@@ -75,6 +75,7 @@ export async function updateWorkspacePreferences(root, payload = {}) {
     }
     if (typeof payload.leftOpen === 'boolean') next.leftOpen = payload.leftOpen
     if (typeof payload.rightOpen === 'boolean') next.rightOpen = payload.rightOpen
+    if (payload.structureMode === 'view' || payload.structureMode === 'edit') next.structureMode = payload.structureMode
     if (payload.timelineMode === 'view' || payload.timelineMode === 'edit') next.timelineMode = payload.timelineMode
     if (payload.lastConversationId === null) next.lastConversationId = null
     else if (typeof payload.lastConversationId === 'string') {
