@@ -144,9 +144,11 @@ function serializeInline(nodes = []) {
     } else {
       const bold = marks.some(mark => mark.type === 'bold')
       const italic = marks.some(mark => mark.type === 'italic')
-      if (bold && italic) value = `***${value}***`
-      else if (bold) value = `**${value}**`
-      else if (italic) value = `*${value}*`
+      if (bold || italic) {
+        const delimiter = (bold ? '**' : '') + (italic ? '*' : '')
+        const text = value.trim()
+        if (text) value = value.replace(text, () => delimiter + text + delimiter)
+      }
     }
     if (marks.some(mark => mark.type === 'strike')) value = `~~${value}~~`
     const link = marks.find(mark => mark.type === 'link')

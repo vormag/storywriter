@@ -593,7 +593,11 @@ export default function App({ themeMode, onThemeToggle }) {
       setNotice(output || `Git ${operation} completed.`)
       if (operation === 'pull') {
         await dispatch(refreshProject()).unwrap()
-        if (workspace.activePath) await dispatch(loadDocument(workspace.activePath)).unwrap()
+        const { activePath } = store.getState().workspace
+        if (activePath) {
+          await dispatch(loadDocument(activePath)).unwrap()
+          setDocumentRevision(value => value + 1)
+        }
       }
     } catch (error) {
       setNotice(error.message || `Git ${operation} failed.`)
