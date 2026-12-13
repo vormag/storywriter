@@ -308,7 +308,6 @@ export default function DocumentEditor({
 }) {
   const scrollRef = useRef(null)
   const editorHostRef = useRef(null)
-  const changeTimerRef = useRef(null)
   const restoreTimerRef = useRef(null)
   const paginationTimerRef = useRef(null)
   const onChangeRef = useRef(onChange)
@@ -471,13 +470,10 @@ export default function DocumentEditor({
     onSelectionUpdate: ({ editor: instance }) => syncRangeStyle(instance),
     onTransaction: ({ editor: instance }) => syncRangeStyle(instance),
     onUpdate: ({ editor: instance }) => {
-      window.clearTimeout(changeTimerRef.current)
-      changeTimerRef.current = window.setTimeout(() => {
-        const markdown = documentToMarkdown(instance.getJSON())
-        const text = instance.getText().trim()
-        const nextWordCount = text ? text.split(/\s+/).length : 0
-        onChangeRef.current(markdown, nextWordCount)
-      }, 160)
+      const markdown = documentToMarkdown(instance.getJSON())
+      const text = instance.getText().trim()
+      const nextWordCount = text ? text.split(/\s+/).length : 0
+      onChangeRef.current(markdown, nextWordCount)
     }
   }, [filePath])
 
@@ -668,7 +664,6 @@ export default function DocumentEditor({
     return () => {
       observer.disconnect()
       scroll.removeEventListener('scroll', updateCurrentPage)
-      window.clearTimeout(changeTimerRef.current)
       window.clearTimeout(restoreTimerRef.current)
       window.clearTimeout(paginationTimerRef.current)
     }

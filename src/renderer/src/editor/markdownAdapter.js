@@ -122,8 +122,22 @@ function blockNode(node, resolveImageSrc) {
 }
 
 export function markdownToDocument(markdown, options = {}) {
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(String(markdown || ''))
-  const content = (tree.children || []).map(node => blockNode(node, options.resolveImageSrc)).filter(Boolean)
+  const source = String(markdown || '').replace(/\r\n?/g, '\n')
+  const tree = unified().use(remarkParse).use(remarkGfm).parse(source)
+  const content = []
+  // Remark omits blank lines. Reserve one separator between ordinary blocks.
+  function addBlankLines(count) {
+    for (let i = 0; i < count; i++) content.push({ type: 'paragraph' })
+  }
+  let previousEnd = 0
+  for (const node of tree.children) {
+    const { start, end } = node.position
+    addBlankLines(start.line - previousEnd - (previousEnd ? 2 : 1))
+    const block = blockNode(node, options.resolveImageSrc)
+    if (block) content.push(block)
+    previousEnd = end.line
+  }
+  addBlankLines(tree.position.end.line - previousEnd - 1)
   return { type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] }
 }
 
@@ -226,6 +240,15 @@ function serializeBlock(node, depth = 0) {
 }
 
 export function documentToMarkdown(document) {
-  const blocks = (document?.content || []).map(node => serializeBlock(node)).filter(value => value !== '')
-  return `${blocks.join('\n\n')}\n`
+  const lines = []
+  let hasBlock = false
+  for (const node of document?.content || []) {
+    const block = serializeBlock(node)
+    if (block) {
+      if (hasBlock) lines.push('')
+      hasBlock = true
+    }
+    lines.push(block)
+  }
+  return `${lines.join('\n')}\n`
 }
