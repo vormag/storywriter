@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { encounterEdits, editEncounter, readEncounter } from './encounterTools.js'
 import { SUMMARIES_DIRECTORY } from './constants.js'
 import { getActiveRoot, listStructureDocuments, resolveProjectPath, structureDocumentPath } from './projectService.js'
 import { atomicWrite, pathExists, readJson, removeFile } from './storage.js'
@@ -37,6 +38,8 @@ const TOOL_NAMES = new Set([
   'edit_lore',
   'read_timeline',
   'edit_timeline',
+  'read_encounter',
+  'edit_encounter',
   'read_structure',
   'edit_structure',
   'select_range',
@@ -200,6 +203,21 @@ const DEFINITIONS = {
       items: { type: 'string' }
     }
   }),
+  read_encounter: {
+    ...tool('read_encounter', 'Omit path to list encounter paths and PNG/SVG libraries. Supply a listed path to read objects, property and position keys, global notes, pauses and the revision needed for edits. All times including duration are in tenths of a second. Coordinates run from 0 to 100 from the top left.', {
+      path: { type: 'string', description: 'Project-relative encounters/*.json path.' }
+    }),
+    strict: false
+  },
+  edit_encounter: {
+    ...tool('edit_encounter', 'Apply ordered changes atomically. For a new encounter supply create. Otherwise read_encounter first and use its path and latest revision. For add choose a unique object id and reuse it for later changes. Times are integer tenths of a second. Coordinates are percentages from top left. Movement defaults to linear, property values are strings and default to instant. Notes and pause are global. Set notes to an empty string or pause to false to clear. Duration extends automatically unless explicitly set. Remove keys only when requested.', {
+      create: { type: 'string', description: 'New encounter title. Omit path and revision when creating.' },
+      path: { type: 'string' },
+      revision: { type: 'string' },
+      changes: encounterEdits
+    }, ['changes']),
+    strict: false
+  },
   read_structure: tool('read_structure', 'Read structures with their document paths, stable IDs, parent IDs, summaries, and numbered points.', {
     path: { type: 'string', description: 'Optional .structure.md page under lore/. Omit to read all structures.' }
   }),
@@ -499,7 +517,7 @@ async function editTimeline(args) {
   }
 }
 
-function structureProjectRoot(context) {
+function agentProjectRoot(context) {
   const root = getActiveRoot()
   if (context?.projectRoot && context.projectRoot !== root) {
     throw new Error('The project changed during this agent request.')
@@ -529,7 +547,7 @@ function describeStructure({ id, parentId, depth, title, size, summary, points }
 }
 
 async function readStructure(args, context) {
-  const documents = await loadStructureDocuments(structureProjectRoot(context), args.path)
+  const documents = await loadStructureDocuments(agentProjectRoot(context), args.path)
   return {
     structures: documents.flatMap(({ file, structures }) =>
       structures.map(item => ({ path: file, ...describeStructure(item) })))
@@ -566,7 +584,7 @@ async function editStructure(args, context) {
   const { operation } = args
   if (!['add', 'update', 'remove'].includes(operation)) throw new Error('Choose add, update, or remove.')
   if (operation === 'add' && args.title === undefined) throw new Error('A title is required to add a structure.')
-  const root = structureProjectRoot(context)
+  const root = agentProjectRoot(context)
 
   if (operation === 'add' && args.parent_id == null) {
     if (args.path !== undefined) throw new Error('New top-level structures are assigned their own document path.')
@@ -697,6 +715,13 @@ const HANDLERS = {
   edit_lore: args => editMarkdown(args, 'lore'),
   read_timeline: readTimelineRows,
   edit_timeline: editTimeline,
+  read_encounter: (args, context) => readEncounter(agentProjectRoot(context), args),
+  edit_encounter: async (args, context) => {
+    const root = agentProjectRoot(context)
+    const result = await editEncounter(root, args, () => agentProjectRoot({ projectRoot: root }))
+    notify('project-changed', { path: result.path, root })
+    return result
+  },
   read_structure: readStructure,
   edit_structure: editStructure,
   select_range: selectRange,

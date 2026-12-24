@@ -1,0 +1,211 @@
+.encounter {
+  --line: var(--mui-palette-divider);
+  --paper: var(--mui-palette-background-paper);
+  --accent: var(--mui-palette-primary-main);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: auto;
+  padding: 12px;
+  background: var(--paper);
+  font-size: 13px;
+  container-type: inline-size;
+}
+
+.encounter > * { flex: none; }
+
+.encounter .enc-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.encounter header {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+
+.encounter small { font-size: 12px; opacity: .8; }
+.encounter :is(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  padding: 5px 7px;
+  border-radius: 4px;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.encounter button:enabled { cursor: pointer; }
+.encounter button:enabled:hover { border-color: var(--accent); }
+.encounter button:disabled { opacity: .55; }
+.encounter button[aria-pressed=true] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+  border-color: var(--accent);
+}
+
+.encounter input[type=number] { width: 72px; }
+.encounter output { font-variant-numeric: tabular-nums; }
+.encounter textarea { display: block; width: 100%; resize: vertical; }
+.enc-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 212px;
+  flex: 1 0 160px;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  border: 1px solid var(--line);
+  margin-bottom: 8px;
+  background: var(--mui-palette-background-default);
+}
+
+.encounter fieldset {
+  margin: 0;
+  padding: 10px;
+  min-width: 0;
+  border: 0;
+  overflow: auto;
+  background: var(--paper);
+}
+
+.encounter fieldset > * { display: block; margin-bottom: 10px; }
+.encounter fieldset :is(select, input:not([type=checkbox])) { width: 100%; }
+.encounter fieldset .enc-row { flex-wrap: nowrap; }
+.encounter fieldset .enc-row input:not([type=checkbox]) { flex: 1; }
+
+.enc-map {
+  position: relative;
+  margin: 24px 38px;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 5% 10%;
+  outline: 1px solid var(--line);
+}
+
+.enc-token {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #275b85;
+  color: white;
+  font-weight: bold;
+  cursor: grab;
+}
+
+.enc-token.obstacle { border-radius: 4px; background: #89522e; }
+.enc-token[aria-current=true] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.enc-token span {
+  position: absolute;
+  white-space: nowrap;
+  pointer-events: none;
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--paper);
+  color: var(--mui-palette-text-primary);
+  padding: 1px 5px;
+  border-radius: 3px;
+  text-align: center;
+  font-size: 12px;
+}
+
+@container (max-width: 540px) {
+  .enc-layout { grid-template-columns: 1fr; grid-template-rows: minmax(150px, 1fr) auto; flex-basis: 210px; }
+}
+
+.enc-viewport { overflow: auto; min-height: 0; min-width: 0; }
+.enc-world { display: grid; margin: auto; }
+.encounter .enc-row > label { min-width: 0; }
+.encounter fieldset .enc-row input[type=number] { width: 100%; }
+
+.encounter .enc-playback { align-items: flex-end; }
+.enc-timeline { flex: 1; min-width: 90px; margin: 0 3px 4px; }
+.enc-markers { position: relative; height: 17px; margin: 0 8px; }
+.enc-markers button {
+  position: absolute;
+  transform: translateX(-50%);
+  width: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--mui-palette-text-secondary);
+  line-height: 17px;
+}
+.enc-markers button:is([aria-current=true], :hover, :focus-visible) {
+  color: var(--accent);
+  font-size: 16px;
+  z-index: 1;
+}
+.enc-timeline input[type=range] {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+}
+
+.encounter button.enc-frame-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  font-size: 19px;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--mui-palette-primary-contrastText);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.encounter button.enc-frame-action.delete {
+  color: var(--mui-palette-error-main);
+  background: color-mix(in srgb, currentColor 8%, var(--paper));
+  border-color: currentColor;
+}
+.encounter button.enc-frame-action:disabled {
+  color: var(--mui-palette-text-secondary);
+  background: var(--mui-palette-background-default);
+  border-color: var(--line);
+  opacity: 1;
+}
+.encounter button.enc-frame-action:enabled:hover {
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px currentColor;
+}
+
+.encounter button.enc-interpolation {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  height: 26px;
+  padding: 0;
+}
+
+.enc-token:has(> img:not([hidden])) { background: transparent; }
+.enc-token > img:not([hidden]) + b { display: none; }
+.enc-token > img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.encounter fieldset > label[for="enc-image"] { margin-bottom: 0; }
+.encounter button.enc-import {
+  flex: 0 0 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 18px;
+}

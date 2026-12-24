@@ -1,5 +1,14 @@
-import { Node } from '@tiptap/core'
+import { Extension, Node } from '@tiptap/core'
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
+import { copyright, ellipsis, emDash, registeredTrademark, trademark } from '@tiptap/extension-typography'
+
+// Leave quotes and apostrophes exactly as typed.
+export const StoryTypography = Extension.create({
+  name: 'storyTypography',
+  addInputRules() {
+    return [emDash(), ellipsis(), copyright(), registeredTrademark(), trademark()]
+  }
+})
 
 const alignedCell = extension => extension.extend({
   addAttributes() {

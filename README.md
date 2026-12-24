@@ -10,13 +10,14 @@ Storywriter is currently an early-stage, single-user application. Keep your proj
 
 - Plain Markdown files remain the source of truth.
 - A4 or Letter pages with visible margins, page numbers, zoom, and explicit page breaks.
+- Offline US English spelling, grammar, and punctuation suggestions with a personal dictionary.
 - Project-wide typography with bundled Literata and installed system fonts.
 - Structured lore folders without a prescribed lore-page schema.
 - A timeline with date/time pickers, chronological sorting, and a readable view mode.
 - Configurable AI agents with per-agent prompts, models, reasoning levels, and tool permissions.
 - Persistent local AI conversations and cached file summaries.
 - Built-in Git pull, commit, and push actions.
-- Story-only PDF export with chapter boundaries, page numbers, and PDF outline markers.
+- PDF and reflowable EPUB 3 export with chapter navigation, covers, and illustrations.
 - Recent-project, workspace, zoom, panel, timeline-mode, and conversation restoration.
 - Light and dark application themes.
 
@@ -95,6 +96,8 @@ My Novel/
 │   │   └── mara.md
 │   └── places/
 │       └── bellhaven.md
+├── encounters/
+│   └── bridge.json
 ├── agents/
 │   └── lorekeeper.json
 └── .aiindex/
@@ -121,6 +124,25 @@ Lore can use any nested folder organization. Each folder is displayed as a categ
 ```
 
 Date identifies each event, time and lore are optional, and **Rearrange** sorts rows by date and time. AI timeline additions require a date and timeline edits sort automatically.
+
+### Encounters
+
+Choose **+ → Encounter** in the project tree. Each encounter autosaves to its own JSON file in `encounters/`.
+
+1. At 0s, choose **Participant** or **Obstacle** and click the grid. Give the token a name and add properties such as HP or Status.
+2. Set **Duration (s)**, then scrub or enter **Time (s)**. Drag a token or edit a value to record a keyframe automatically. Use **+** beside the time field to add a frame at the cursor or **−** to delete it. Click a diamond on the timeline to jump to that frame.
+3. Movement glides into the destination key by default. Clear **Glide** to jump there instantly. Click the step icon beside a destination value to switch from an instant change to a gradual numeric change. A diagonal line indicates gradual change.
+4. Write **Notes** at any time, with or without a token selected. During playback each note stays visible until the next note or pause. Check **Pause here** to stop playback at that time. Press **Play** to continue. Click a dot or pause symbol below the slider to revisit it.
+
+Select a participant or obstacle and click **+** beside **Image** to import a PNG or SVG. Participant images go in `assets/participants/` and obstacle images go in `assets/obstacles/`. Use the **Image** dropdown to reuse it across encounters or select **Default shape** to detach it. The image scales to fit the token while preserving its proportions.
+
+Select a participant or obstacle on the map and press **Ctrl+C** then **Ctrl+V** (on Mac, **⌘C** then **⌘V**) to duplicate it within the encounter. Each paste starts a new timeline at the cursor with the appearance and property values you copied.
+
+Use **−** and **+** to zoom the map. Click the percentage to reset. Select a token to set its width and height for the entire encounter. Undo with Cmd/Ctrl+Z and redo with Cmd/Ctrl+Shift+Z while the encounter stays open.
+
+Select an object to see only its position and property keys. With a selection, **+** pins its position and **−** removes only its changes at the cursor. Choose **Select an object** in the dropdown to return to the full timeline. Notes remain global.
+
+Positions and properties have independent keys. A note alone will never interrupt a glide. Names apply across the whole encounter. Removing an object or property removes it from all frames.
 
 ### Project marker
 
@@ -149,10 +171,13 @@ Every request tells the selected agent which project file is open and includes s
 
 See [AI assistants and tools](docs/USER_GUIDE.md#ai-assistants) for the full permission list and data-handling notes.
 
-## PDF export
+## PDF and EPUB export
 
-The **PDF** action exports all files in `story/` as one document in numeric chapter order. It:
+Choose **Export options** to set the book title, pick a cover, and insert full-page images after a numbered page within a chapter or at its end. These options are saved in `.storywriter_project.json`. Both formats include numbered chapters in order.
 
+Choose **EPUB** for a reflowable book with a linked table of contents and embedded project images. For **After page** placements, EPUB counts manual page breaks within each chapter. Images without a matching break appear at the chapter end.
+
+Choose **PDF** for a fixed layout.
 - Starts every chapter on a new page.
 - Uses project page size, margins, font, and base size.
 - Justifies body paragraphs in the PDF only.
@@ -206,7 +231,7 @@ Electron main process
   ├── OpenAI agent service and tools
   ├── credential storage
   ├── Git integration
-  └── PDF export
+  └── PDF and EPUB export
               │
 Local project folder
 ```

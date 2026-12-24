@@ -1,3 +1,4 @@
+import ExportOptions from './components/ExportOptions'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDispatch, useSelector, useStore } from 'react-redux'
 import {
@@ -5,12 +6,14 @@ import {
   FiChevronLeft,
   FiChevronRight,
   FiDownload,
+  FiBookOpen,
   FiFileText,
   FiFolder,
   FiFolderPlus,
   FiMenu,
   FiMessageSquare,
   FiMoon,
+  FiSliders,
   FiSun,
   FiUpload,
   FiX
@@ -39,6 +42,7 @@ import TimelineEditor from './components/TimelineEditor'
 import StructurePlanner from './components/StructurePlanner'
 import { isStructureDocument } from '../../shared/structurePlanner'
 import AssistantPanel from './components/AssistantPanel'
+import EncounterEditor from './components/EncounterEditor'
 import AgentEditor from './components/AgentEditor'
 import Welcome from './components/Welcome'
 import {
@@ -350,12 +354,14 @@ export default function App({ themeMode, onThemeToggle }) {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [gitBusy, setGitBusy] = useState(false)
   const [exportBusy, setExportBusy] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [aiConfigured, setAiConfigured] = useState(null)
   const [selectionRequest, setSelectionRequest] = useState(null)
   const [editorSelection, setEditorSelection] = useState(null)
   const [searchScope, setSearchScope] = useState(null)
   const [documentRevision, setDocumentRevision] = useState(0)
+  const [encounterAgentRoot, setEncounterAgentRoot] = useState(null)
   const [structureAgentRoot, setStructureAgentRoot] = useState(null)
   const store = useStore()
   const [resizingPanel, setResizingPanel] = useState(null)
@@ -385,6 +391,7 @@ export default function App({ themeMode, onThemeToggle }) {
       'TIMELINE.md',
       ...lore.files.map(item => item.path),
       ...assets.map(item => item.path),
+      ...(workspace.project.tree.encounters || []).map(item => item.path),
       ...(workspace.project.tree.agents || []).map(item => item.path)
     ]
     const target = available.includes(recent?.lastDocument) ? recent.lastDocument : available[0]
@@ -606,14 +613,16 @@ export default function App({ themeMode, onThemeToggle }) {
     }
   }
 
-  const exportPdf = async () => {
+  const exportBook = async format => {
     setExportBusy(true)
     try {
       if (workspace.dirty) await dispatch(saveActiveDocument()).unwrap()
-      const target = await window.storywriter.exportStoryPdf()
-      if (target) setNotice(`PDF exported to ${target}`)
+      const target = format === 'EPUB'
+        ? await window.storywriter.exportStoryEpub()
+        : await window.storywriter.exportStoryPdf()
+      if (target) setNotice(`${format} exported to ${target}`)
     } catch (error) {
-      setNotice(error.message || 'PDF export failed.')
+      setNotice(`${error.message || 'Export failed.'} Review Export options.`)
     } finally {
       setExportBusy(false)
     }
@@ -624,9 +633,9 @@ export default function App({ themeMode, onThemeToggle }) {
     dispatch(updateProjectTypography(typography))
   }
 
-  const dispatchAfterPlannerSave = async action => {
+  const dispatchAfterSave = async action => {
     const current = store.getState().workspace
-    if (isStructureDocument(current.activePath) && current.dirty) {
+    if (current.dirty) {
       const result = await dispatch(saveActiveDocument())
       if (saveActiveDocument.rejected.match(result)) return
     }
@@ -636,20 +645,21 @@ export default function App({ themeMode, onThemeToggle }) {
   const submitTextDialog = async ({ value, category, size }) => {
     const dialog = textDialog
     setTextDialog(null)
-    if (dialog.type === 'project') dispatchAfterPlannerSave(createProject(value))
-    if (dialog.type === 'category') dispatchAfterPlannerSave(createEntry({ kind: 'category', title: value }))
-    if (dialog.type === 'lore') dispatchAfterPlannerSave(createEntry({ kind: 'lore', title: value, category }))
+    if (dialog.type === 'project') dispatchAfterSave(createProject(value))
+    if (dialog.type === 'category') dispatchAfterSave(createEntry({ kind: 'category', title: value }))
+    if (dialog.type === 'lore') dispatchAfterSave(createEntry({ kind: 'lore', title: value, category }))
     if (dialog.type === 'structure') {
-      const result = await dispatchAfterPlannerSave(createEntry({ kind: 'structure', title: value, category, size }))
+      const result = await dispatchAfterSave(createEntry({ kind: 'structure', title: value, category, size }))
       if (createEntry.fulfilled.match(result)) persistPreference({ structureMode: 'edit' })
     }
-    if (dialog.type === 'agent') dispatchAfterPlannerSave(createEntry({ kind: 'agent', title: value }))
-    if (dialog.type === 'rename') dispatchAfterPlannerSave(renameEntry({ path: dialog.item.path, newName: value }))
+    if (dialog.type === 'encounter') dispatchAfterSave(createEntry({ kind: 'encounter', title: value }))
+    if (dialog.type === 'agent') dispatchAfterSave(createEntry({ kind: 'agent', title: value }))
+    if (dialog.type === 'rename') dispatchAfterSave(renameEntry({ path: dialog.item.path, newName: value }))
     if (dialog.type === 'commit') runGit('commit', value)
   }
 
   const confirmDelete = () => {
-    if (deleteTarget) dispatchAfterPlannerSave(deleteEntry(deleteTarget.path))
+    if (deleteTarget) dispatchAfterSave(deleteEntry(deleteTarget.path))
     setDeleteTarget(null)
   }
 
@@ -674,11 +684,25 @@ export default function App({ themeMode, onThemeToggle }) {
 
   const isTimeline = workspace.activePath === 'TIMELINE.md'
   const isStructurePlanner = isStructureDocument(workspace.activePath)
+  const isEncounter = /^encounters\/.*\.json$/i.test(workspace.activePath || '')
   const isAgent = /^agents\/.*\.json$/i.test(workspace.activePath || '')
   const isAsset = /^assets\/.*\.(?:jpe?g|png|gif|webp|avif|svg)$/i.test(workspace.activePath || '')
 
   return (
     <Box className="app-shell">
+      {exportOpen && <ExportOptions key={workspace.project.root} project={workspace.project}
+        assets={assets} assetUrl={projectAssetUrl} onClose={() => setExportOpen(false)}
+        onSave={async options => {
+          await window.storywriter.saveExportOptions(workspace.project.root, options)
+          await dispatch(refreshProject()).unwrap()
+          setExportOpen(false)
+          setNotice('Export options saved.')
+        }}
+        onImport={async single => {
+          const result = await window.storywriter.uploadImages(single)
+          if (result.assets.length) await dispatch(refreshProject()).unwrap()
+          return result.assets
+        }} />}
       <AppBar position="static" color="inherit" elevation={0} className="topbar">
         <Toolbar variant="dense" disableGutters sx={{ px: 0.75, minHeight: '40px !important' }}>
           <Tooltip title="Toggle project tree"><IconButton size="small" onClick={() => {
@@ -688,7 +712,9 @@ export default function App({ themeMode, onThemeToggle }) {
           <Typography variant="body2" sx={{ fontWeight: 600, ml: 0.5 }} noWrap>{workspace.project.title}</Typography>
           {workspace.activePath && <Typography variant="caption" color="text.secondary" noWrap sx={{ ml: 1 }}>— {workspace.activePath}</Typography>}
           <Box sx={{ flex: 1 }} />
-          <Button disabled={exportBusy} onClick={exportPdf} startIcon={<FiFileText size={14} />} sx={{ minWidth: 0, px: 0.75 }}>PDF</Button>
+          <Button disabled={exportBusy} onClick={() => setExportOpen(true)} startIcon={<FiSliders size={14} />} sx={{ whiteSpace: 'nowrap' }}>Export options</Button>
+          <Button disabled={exportBusy} onClick={() => exportBook('PDF')} startIcon={<FiFileText size={14} />} sx={{ minWidth: 0, px: 0.75 }}>PDF</Button>
+          <Button disabled={exportBusy} onClick={() => exportBook('EPUB')} startIcon={<FiBookOpen size={14} />} sx={{ minWidth: 0, px: 0.75 }}>EPUB</Button>
           <Button disabled={gitBusy} onClick={() => runGit('pull')} startIcon={<FiDownload size={14} />} sx={{ minWidth: 0, px: 0.75 }}>Pull</Button>
           <Button disabled={gitBusy} onClick={() => setTextDialog({ type: 'commit', title: 'Commit changes', label: 'Commit message', action: 'Commit' })} startIcon={<FiCheck size={14} />} sx={{ minWidth: 0, px: 0.75 }}>Commit</Button>
           <Button disabled={gitBusy} onClick={() => runGit('push')} startIcon={<FiUpload size={14} />} sx={{ minWidth: 0, px: 0.75 }}>Push</Button>
@@ -696,12 +722,12 @@ export default function App({ themeMode, onThemeToggle }) {
             <IconButton size="small" onClick={onThemeToggle}>{themeMode === 'dark' ? <FiSun size={iconSize} /> : <FiMoon size={iconSize} />}</IconButton>
           </Tooltip>
           <Tooltip title="New project"><IconButton size="small" onClick={() => setTextDialog({ type: 'project', title: 'New project', label: 'Project title' })}><FiFolderPlus size={iconSize} /></IconButton></Tooltip>
-          <Tooltip title="Open project"><IconButton size="small" onClick={() => dispatchAfterPlannerSave(openProject())}><FiFolder size={iconSize} /></IconButton></Tooltip>
+          <Tooltip title="Open project"><IconButton size="small" onClick={() => dispatchAfterSave(openProject())}><FiFolder size={iconSize} /></IconButton></Tooltip>
           <Tooltip title="Toggle assistant"><IconButton size="small" onClick={() => {
             const next = !rightOpen
             persistPreference({ rightOpen: next })
           }}><FiMessageSquare size={iconSize} /></IconButton></Tooltip>
-          <Tooltip title="Close project"><IconButton size="small" onClick={() => dispatchAfterPlannerSave(closeProject())}><FiX size={iconSize} /></IconButton></Tooltip>
+          <Tooltip title="Close project"><IconButton size="small" onClick={() => dispatchAfterSave(closeProject())}><FiX size={iconSize} /></IconButton></Tooltip>
         </Toolbar>
       </AppBar>
       <Box
@@ -715,10 +741,11 @@ export default function App({ themeMode, onThemeToggle }) {
             project={workspace.project}
             activePath={workspace.activePath}
             onOpen={openDocument}
-            onCreateChapter={() => dispatchAfterPlannerSave(createEntry({ kind: 'chapter' }))}
+            onCreateChapter={() => dispatchAfterSave(createEntry({ kind: 'chapter' }))}
             onCreateLore={category => setTextDialog({ type: 'lore', title: 'New lore page', category })}
             onCreateStructure={category => setTextDialog({ type: 'structure', title: 'New structure page', category })}
             onCreateCategory={() => setTextDialog({ type: 'category', title: 'New lore category' })}
+            onCreateEncounter={() => setTextDialog({ type: 'encounter', title: 'New encounter', label: 'Encounter name' })}
             onCreateAgent={() => setTextDialog({ type: 'agent', title: 'New agent', label: 'Agent name' })}
             onRename={item => setTextDialog({ type: 'rename', title: 'Rename', initial: item.label, action: 'Rename', item })}
             onDelete={setDeleteTarget}
@@ -760,8 +787,29 @@ export default function App({ themeMode, onThemeToggle }) {
               onModeChange={structureMode => persistPreference({ structureMode })}
               saveStatus={workspace.saveStatus}
               editingLocked={structureAgentRoot === workspace.project.root}
-              onRemoveDocument={() => dispatchAfterPlannerSave(deleteEntry(workspace.activePath))}
+              onRemoveDocument={() => dispatchAfterSave(deleteEntry(workspace.activePath))}
               onChange={(content, wordCount) => dispatch(setDraft({ content, wordCount }))}
+            />
+          )}
+          {isEncounter && (
+            <EncounterEditor
+              editingLocked={encounterAgentRoot === workspace.project.root}
+              assets={assets}
+              assetUrlForPath={projectAssetUrl}
+              onImportImage={async kind => {
+                try {
+                  const result = await window.storywriter.importEncounterImage(kind)
+                  if (!result.assets.length) return
+                  await dispatch(refreshProject())
+                  return result.assets[0].path
+                } catch (error) {
+                  setNotice(error.message || 'Could not import encounter image.')
+                }
+              }}
+              key={`${workspace.project.root}-${workspace.activePath}-${documentRevision}`}
+              content={workspace.content}
+              saveStatus={workspace.saveStatus}
+              onChange={content => dispatch(setDraft({ content, wordCount: 0 }))}
             />
           )}
           {workspace.activePath && isAgent && (
@@ -775,7 +823,7 @@ export default function App({ themeMode, onThemeToggle }) {
           {workspace.activePath && isAsset && (
             <ImageViewer path={workspace.activePath} />
           )}
-          {workspace.activePath && !isTimeline && !isStructurePlanner && !isAgent && !isAsset && (
+          {workspace.activePath && !isTimeline && !isStructurePlanner && !isEncounter && !isAgent && !isAsset && (
             <DocumentEditor
               key={`${workspace.activePath}-${workspace.project.marker.typography?.fontFamily || 'Literata'}-${workspace.project.marker.typography?.baseSize || 16}-${documentRevision}`}
               filePath={workspace.activePath}
@@ -830,6 +878,10 @@ export default function App({ themeMode, onThemeToggle }) {
             onConversationChange={lastConversationId => persistPreference({ lastConversationId })}
             onSendStateChange={(agentPath, sending) => {
               const agent = workspace.project.tree.agents.find(item => item.path === agentPath)
+              if (agent?.tools?.includes('edit_encounter')) {
+                const root = workspace.project.root
+                setEncounterAgentRoot(current => sending ? root : current === root ? null : current)
+              }
               if (agent?.tools?.includes('edit_structure')) {
                 const root = workspace.project.root
                 setStructureAgentRoot(current => sending ? root : current === root ? null : current)

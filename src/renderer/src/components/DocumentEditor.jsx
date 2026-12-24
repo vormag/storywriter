@@ -14,6 +14,8 @@ import {
   FiZoomIn,
   FiZoomOut
 } from 'react-icons/fi'
+import Proofreading from './Proofreading'
+import { ProofreadingPlugin, proofKey } from '../editor/proofreadingPlugin'
 import StarterKit from '@tiptap/starter-kit'
 import { PaginationPlus } from 'tiptap-pagination-plus'
 import {
@@ -33,7 +35,7 @@ import {
   Typography
 } from '@mui/material'
 import { documentToMarkdown, markdownToDocument } from '../editor/markdownAdapter'
-import { StoryImage, StoryPageBreak, StoryTableExtensions } from '../editor/storyExtensions'
+import { StoryImage, StoryPageBreak, StoryTableExtensions, StoryTypography } from '../editor/storyExtensions'
 
 const A4 = { width: 794, height: 1123 }
 const LETTER = { width: 816, height: 1056 }
@@ -365,6 +367,8 @@ export default function DocumentEditor({
     StarterKit.configure({
       link: { openOnClick: false, autolink: true, linkOnPaste: true }
     }),
+    StoryTypography,
+    ProofreadingPlugin,
     StoryPageBreak,
     StoryImage,
     ...StoryTableExtensions,
@@ -436,7 +440,7 @@ export default function DocumentEditor({
     editorProps: {
       attributes: {
         'aria-label': 'Document editor',
-        spellcheck: 'true'
+        spellcheck: 'false'
       },
       handleDOMEvents: {
         mousedown: (_view, event) => {
@@ -490,7 +494,7 @@ export default function DocumentEditor({
     // third-party pagination plugin from flooding empty reflow transactions.
     // eslint-disable-next-line react-hooks/immutability
     view.dispatch = transaction => {
-      const isEmptyPaginationReflow = !transaction.docChanged && !transaction.selectionSet && transaction.steps.length === 0
+      const isEmptyPaginationReflow = !transaction.getMeta(proofKey) && !transaction.docChanged && !transaction.selectionSet && transaction.steps.length === 0
 
       if (isEmptyPaginationReflow) {
         const now = window.performance.now()
@@ -690,6 +694,7 @@ export default function DocumentEditor({
   return (
     <Box sx={{ minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column' }}>
       <Box className="document-toolbar">
+        <Proofreading editor={editor} />
         <ToolButton title="Undo" disabled={!rangeStyle.undo} onClick={() => editor?.chain().focus().undo().run()}>
           <FiCornerUpLeft size={iconSize} />
         </ToolButton>

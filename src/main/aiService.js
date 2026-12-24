@@ -34,6 +34,10 @@ function summarizeToolCall(name, args, output) {
       return `Read timeline (${result.metadata?.eventCount ?? 0} events)`
     case 'edit_timeline':
       return `Edited timeline (+${result.added ?? 0}, -${result.removed ?? 0})`
+    case 'read_encounter':
+      return result.path ? `Read encounter ${path}` : `Listed ${result.paths.length} encounters`
+    case 'edit_encounter':
+      return `${result.created ? 'Created' : 'Edited'} encounter ${path} (${result.changes} changes)`
     case 'read_structure':
       return `Read structure plan (${result.structures?.length ?? 0} structures)`
     case 'edit_structure':

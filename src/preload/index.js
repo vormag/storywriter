@@ -25,8 +25,14 @@ contextBridge.exposeInMainWorld('storywriter', {
     return () => ipcRenderer.removeListener('ai:select-range', listener)
   },
   openExternalLink: url => ipcRenderer.invoke('system:openExternal', url),
+  saveExportOptions: (root, options) => ipcRenderer.invoke('project:saveExportOptions', root, options),
+  exportStoryEpub: () => ipcRenderer.invoke('export:epub'),
   exportStoryPdf: () => ipcRenderer.invoke('export:pdf'),
-  getPdfExportData: () => ipcRenderer.invoke('export:pdfData'),
+  onPdfPart: callback => {
+    const listener = (_event, part) => callback(part)
+    ipcRenderer.on('export:part', listener)
+    return () => ipcRenderer.removeListener('export:part', listener)
+  },
   signalPdfExportReady: error => ipcRenderer.send('export:pdfReady', error),
   getSystemFonts: () => ipcRenderer.invoke('system:fonts'),
   getRecentProjects: () => ipcRenderer.invoke('settings:recents'),
@@ -35,7 +41,8 @@ contextBridge.exposeInMainWorld('storywriter', {
   createProject: title => ipcRenderer.invoke('project:create', title),
   refreshProject: () => ipcRenderer.invoke('project:refresh'),
   searchProject: query => ipcRenderer.invoke('project:search', query),
-  uploadImages: () => ipcRenderer.invoke('images:upload'),
+  importEncounterImage: kind => ipcRenderer.invoke('images:encounter', kind),
+  uploadImages: (single = false) => ipcRenderer.invoke('images:upload', single),
   updateWorkspace: payload => ipcRenderer.invoke('workspace:update', payload),
   updateProjectTypography: payload => ipcRenderer.invoke('project:updateTypography', payload),
   runGit: payload => ipcRenderer.invoke('git:run', payload),

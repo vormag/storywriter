@@ -16,6 +16,9 @@ import {
   serializeStructurePlan,
   STRUCTURE_EXTENSION
 } from '../shared/structurePlanner.js'
+import { createEncounter, imageDirectory, parseEncounter } from '../shared/encounter.js'
+
+const encounterPath = /^encounters\/[^/]+\.json$/i
 
 let activeRoot = null
 let activeProject = null
@@ -151,6 +154,16 @@ async function buildProjectSnapshot() {
   if (!activeProject) throw new Error('No project is open.')
   const storyDirectory = path.join(root, 'story')
   const loreDirectory = path.join(root, 'lore')
+  const encountersDirectory = path.join(root, 'encounters')
+  await fs.mkdir(encountersDirectory, { recursive: true })
+  const encounters = []
+  for (const entry of await fs.readdir(encountersDirectory, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.json')) continue
+    const id = `encounters/${entry.name}`
+    const data = await readJson(path.join(encountersDirectory, entry.name), null)
+    encounters.push({ id, path: id, label: typeof data?.name === 'string' ? data.name : entry.name, kind: 'encounter' })
+  }
+  encounters.sort((a, b) => a.label.localeCompare(b.label))
   const agentsDirectory = path.join(root, 'agents')
   const assetsDirectory = path.join(root, 'assets')
   const storyEntries = await fs.readdir(storyDirectory, { withFileTypes: true })
@@ -175,6 +188,7 @@ async function buildProjectSnapshot() {
     preferences: await getWorkspacePreferences(root),
     tree: {
       story,
+      encounters,
       lore: await scanLoreDirectory(loreDirectory, 'lore'),
       agents: await scanAgentsDirectory(agentsDirectory),
       assets: await scanAssetsDirectory(assetsDirectory),
@@ -264,6 +278,14 @@ export async function refreshProject() {
   return buildProjectSnapshot()
 }
 
+export async function saveExportOptions(root, options) {
+  if (root !== getActiveRoot()) throw new Error('The active project changed during export.')
+  const updated = { ...activeProject, exportOptions: options }
+  delete updated.pdfExport
+  await atomicWrite(path.join(root, PROJECT_MARKER), JSON.stringify(updated, null, 2) + '\n')
+  if (root === activeRoot) activeProject = updated
+}
+
 export async function getStoryExportData() {
   const snapshot = await buildProjectSnapshot()
   const chapters = []
@@ -277,6 +299,9 @@ export async function getStoryExportData() {
   return {
     root: snapshot.root,
     title: snapshot.title,
+    id: snapshot.marker.id,
+    assets: snapshot.tree.assets,
+    options: snapshot.marker.exportOptions ?? snapshot.marker.pdfExport ?? { title: snapshot.title, cover: '', images: [] },
     page: snapshot.marker.page,
     typography: snapshot.marker.typography,
     chapters
@@ -376,6 +401,15 @@ export async function createEntry(payload) {
     return { path: relativePath, project: await buildProjectSnapshot() }
   }
 
+  if (kind === 'encounter') {
+    const name = String(payload.title || 'New encounter').trim()
+    const relativePath = `encounters/${slugify(name)}.json`
+    const target = resolveProjectPath(relativePath)
+    if (await pathExists(target)) throw new Error('That encounter already exists.')
+    await atomicWrite(target, JSON.stringify(createEncounter(name), null, 2) + '\n', { expectedContent: null })
+    return { path: relativePath, project: await buildProjectSnapshot() }
+  }
+
   if (kind === 'agent') {
     const name = String(payload.title || 'New agent').trim()
     const relativePath = `agents/${slugify(name)}.json`
@@ -454,6 +488,19 @@ export async function searchProject(query) {
 async function rewriteRelativeLinks(oldRelative, newRelative) {
   const oldPath = normalizeRelative(oldRelative)
   const newPath = normalizeRelative(newRelative)
+  if (/^assets\/(participants|obstacles)\//.test(oldPath) && oldPath !== newPath) {
+    for (const entry of await fs.readdir(resolveProjectPath('encounters'), { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.json')) continue
+      const file = resolveProjectPath(`encounters/${entry.name}`)
+      const content = await fs.readFile(file, 'utf8')
+      let data
+      try { data = parseEncounter(content) } catch { continue }
+      const matches = data.objects.filter(item => item.image === oldPath)
+      if (!matches.length) continue
+      for (const item of matches) item.image = newPath
+      await atomicWrite(file, JSON.stringify(data, null, 2) + '\n', { expectedContent: content })
+    }
+  }
   for (const file of await collectMarkdownFiles()) {
     const current = await fs.readFile(file, 'utf8')
     const updated = current.replaceAll(`](${oldPath})`, `](${newPath})`)
@@ -477,14 +524,16 @@ export async function renameEntry(payload) {
     return { path: relativePath, project: await buildProjectSnapshot() }
   }
 
-  if (/^agents\/[^/]+\.json$/i.test(relativePath)) {
+  if (encounterPath.test(relativePath) || /^agents\/[^/]+\.json$/i.test(relativePath)) {
     const target = resolveProjectPath(relativePath)
-    const nextRelative = `agents/${slugify(newName)}.json`
+    const nextRelative = `${path.posix.dirname(relativePath)}/${slugify(newName)}.json`
     const nextTarget = resolveProjectPath(nextRelative)
     if (nextRelative !== relativePath && await pathExists(nextTarget)) {
-      throw new Error('An agent with that name already exists.')
+      throw new Error('A file with that name already exists.')
     }
-    const config = await readJson(target, {})
+    const config = encounterPath.test(relativePath)
+      ? parseEncounter(await fs.readFile(target, 'utf8'))
+      : await readJson(target, {})
     if (nextRelative !== relativePath) await fs.rename(target, nextTarget)
     await atomicWrite(nextTarget, `${JSON.stringify({ ...config, name: newName }, null, 2)}\n`)
     return { path: nextRelative, project: await buildProjectSnapshot() }
@@ -500,6 +549,14 @@ export async function renameEntry(payload) {
       throw new Error('An asset with that name already exists.')
     }
     if (nextRelative !== relativePath) await fs.rename(target, nextTarget)
+    const options = activeProject.exportOptions ?? activeProject.pdfExport
+    if (options && (options.cover === relativePath || options.images.some(item => item.image === relativePath))) {
+      await saveExportOptions(getActiveRoot(), {
+        ...options,
+        cover: options.cover === relativePath ? nextRelative : options.cover,
+        images: options.images.map(item => item.image === relativePath ? { ...item, image: nextRelative } : item)
+      })
+    }
     await rewriteRelativeLinks(relativePath, nextRelative)
     return { path: nextRelative, project: await buildProjectSnapshot() }
   }
@@ -538,7 +595,7 @@ export async function renameEntry(payload) {
 
 export async function deleteEntry(relativePath) {
   const relative = normalizeRelative(relativePath)
-  if (['TIMELINE.md', 'story', 'lore', 'agents', 'assets'].includes(relative)) {
+  if (['TIMELINE.md', 'encounters', 'story', 'lore', 'agents', 'assets'].includes(relative)) {
     throw new Error('That project item cannot be deleted.')
   }
   const target = resolveProjectPath(relative)
@@ -557,7 +614,7 @@ export async function readDocument(relativePath) {
     await updateRecent(getActiveRoot(), activeProject, relative)
     return { path: relative, content: '', kind: 'asset' }
   }
-  if (!isMarkdown && !isAgent) throw new Error('That project document cannot be opened.')
+  if (!isMarkdown && !isAgent && !encounterPath.test(relative)) throw new Error('That project document cannot be opened.')
   const content = await fs.readFile(resolveProjectPath(relative), 'utf8')
   await updateRecent(getActiveRoot(), activeProject, relative)
   return { path: relative, content }
@@ -567,9 +624,10 @@ export async function writeDocument(payload) {
   const relative = normalizeRelative(payload.path)
   const isMarkdown = relative.toLowerCase().endsWith('.md')
   const isAgent = relative.startsWith('agents/') && relative.toLowerCase().endsWith('.json')
-  if (!isMarkdown && !isAgent) throw new Error('That project document cannot be saved.')
+  if (!isMarkdown && !isAgent && !encounterPath.test(relative)) throw new Error('That project document cannot be saved.')
   const content = String(payload.content ?? '')
   if (isStructureDocument(relative)) parseStructurePlan(content)
+  if (encounterPath.test(relative)) parseEncounter(content)
   if (isAgent) {
     const config = JSON.parse(content)
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid agent configuration.')
@@ -585,30 +643,32 @@ function safeAssetFilename(value, fallback = 'image') {
   return `${slugify(parsed.name || fallback)}${extension}`
 }
 
-async function uniqueAssetPath(filename) {
-  await fs.mkdir(resolveProjectPath('assets'), { recursive: true })
+async function uniqueAssetPath(filename, directory) {
+  await fs.mkdir(resolveProjectPath(directory), { recursive: true })
   const parsed = path.parse(safeAssetFilename(filename))
   for (let index = 0; index < 1000; index += 1) {
     const suffix = index ? `_${index + 1}` : ''
-    const relative = `assets/${parsed.name}${suffix}${parsed.ext}`
+    const relative = `${directory}/${parsed.name}${suffix}${parsed.ext}`
     if (!await pathExists(resolveProjectPath(relative))) return relative
   }
   throw new Error('Could not create a unique asset filename.')
 }
 
-export async function chooseAndImportAssets(mainWindow) {
+export async function chooseAndImportAssets(mainWindow, kind, single = false) {
+  const directory = kind ? imageDirectory(kind) : 'assets'
+  const allowed = kind ? new Set(['.png', '.svg']) : IMAGE_EXTENSIONS
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Add images to assets',
-    properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'Images', extensions: [...IMAGE_EXTENSIONS].map(extension => extension.slice(1)) }]
+    title: kind ? `Import ${kind} image` : 'Add images to assets',
+    properties: kind || single ? ['openFile'] : ['openFile', 'multiSelections'],
+    filters: [{ name: 'Images', extensions: [...allowed].map(extension => extension.slice(1)) }]
   })
   if (result.canceled || !result.filePaths.length) return { assets: [], project: await buildProjectSnapshot() }
 
   const assets = []
   for (const filePath of result.filePaths) {
     const extension = path.extname(filePath).toLowerCase()
-    if (!IMAGE_EXTENSIONS.has(extension)) continue
-    const relative = await uniqueAssetPath(path.basename(filePath))
+    if (!allowed.has(extension)) continue
+    const relative = await uniqueAssetPath(path.basename(filePath), directory)
     await fs.copyFile(filePath, resolveProjectPath(relative))
     assets.push({ path: relative, label: path.basename(relative), kind: 'asset' })
   }

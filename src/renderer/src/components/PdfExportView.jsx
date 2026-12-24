@@ -41,17 +41,20 @@ function resolveImagePath(src, sourcePath) {
 
 export default function PdfExportView() {
   const [data, setData] = useState(null)
-  const [error, setError] = useState('')
+
 
   useEffect(() => {
     document.documentElement.dataset.pdfExport = 'true'
-    window.storywriter.getPdfExportData()
-      .then(setData)
-      .catch(reason => setError(reason.message || 'Could not prepare PDF export.'))
-    return () => { delete document.documentElement.dataset.pdfExport }
+    const unsubscribe = window.storywriter.onPdfPart(setData)
+    const timer = setTimeout(() => window.storywriter.signalPdfExportReady(null), 0)
+    return () => {
+      clearTimeout(timer)
+      unsubscribe()
+      delete document.documentElement.dataset.pdfExport
+    }
   }, [])
 
-  const chapters = useMemo(() => data?.chapters.map(chapter => {
+  const chapters = useMemo(() => data?.chapters?.map(chapter => {
     const document = markdownToDocument(chapter.content, {
       resolveImageSrc: src => {
         const resolved = resolveImagePath(src, chapter.path)
@@ -60,32 +63,45 @@ export default function PdfExportView() {
     })
     return {
       ...chapter,
-      hasOpeningHeading: document.content?.[0]?.type === 'heading',
       html: generateHTML(document, extensions)
     }
   }) ?? [], [data])
 
   useEffect(() => {
-    if (!data && !error) return
+    if (!data) return
     let cancelled = false
     const finish = async () => {
-      if (!error) {
+      document.title = data.title
+      if (data.image) {
+        await document.querySelector('.pdf-art').decode()
+      } else {
         const fontFamily = data.typography?.fontFamily || 'Literata'
         const baseSize = Number(data.typography?.baseSize) || 16
         await document.fonts?.load(`${baseSize}px "${fontFamily}"`).catch(() => {})
         await document.fonts?.ready
         await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)))
       }
-      if (!cancelled) window.storywriter.signalPdfExportReady(error || null)
+      if (!cancelled) window.storywriter.signalPdfExportReady(null)
     }
-    void finish()
+    finish().catch(reason => {
+      if (!cancelled) window.storywriter.signalPdfExportReady(data.image
+        ? `Cannot load ${data.image}. Check the project asset.`
+        : reason.message)
+    })
     return () => { cancelled = true }
-  }, [data, error])
+  }, [data])
 
-  if (error) return <div>{error}</div>
+
   if (!data) return null
 
   const format = PAGE_SIZES[data.page?.format] || PAGE_SIZES.A4
+  if (data.image) {
+    return <>
+      <style>{`@page { size: ${format.width}px ${format.height}px; margin: 0; }`}</style>
+      <img className="pdf-art" src={projectAssetUrl(data.image)} alt=""
+        style={{ position: 'absolute', inset: 0, ...format, objectFit: 'contain' }} />
+    </>
+  }
   const margins = data.page?.marginsMm || { top: 25, right: 25, bottom: 25, left: 25 }
   const fontFamily = data.typography?.fontFamily || 'Literata'
   const baseSize = Number(data.typography?.baseSize) || 16
@@ -101,9 +117,7 @@ export default function PdfExportView() {
       font-size: ${baseSize}px;
       line-height: 1.5;
     }
-    .pdf-chapter + .pdf-chapter { break-before: page; }
     .pdf-chapter { position: relative; }
-    .pdf-chapter-marker { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; opacity: 0; }
     .pdf-document p { margin: 0 0 0.75em; text-align: justify; }
     .pdf-document h1,
     .pdf-document h2,
@@ -142,7 +156,6 @@ export default function PdfExportView() {
             className="pdf-chapter"
             key={chapter.path}
           >
-            {!chapter.hasOpeningHeading && <h1 className="pdf-chapter-marker">{chapter.title}</h1>}
             <div dangerouslySetInnerHTML={{ __html: chapter.html }} />
           </section>
         ))}

@@ -20,6 +20,12 @@ function buildItems(project) {
     },
     project.tree.timeline,
     {
+      id: 'section:encounters',
+      label: 'Encounters',
+      kind: 'section',
+      children: project.tree.encounters || []
+    },
+    {
       id: 'section:lore',
       label: 'Lore',
       kind: 'section',
@@ -59,6 +65,7 @@ export default function ProjectTree({
   onCreateLore,
   onCreateStructure,
   onCreateCategory,
+  onCreateEncounter,
   onCreateAgent,
   onRename,
   onDelete,
@@ -107,7 +114,7 @@ export default function ProjectTree({
           items={items}
           selectedItems={selectedId || null}
           onSelectedItemsChange={select}
-          defaultExpandedItems={['section:story', 'section:lore', 'section:assets', 'section:agents']}
+          defaultExpandedItems={['section:story', 'section:lore', 'section:assets', 'section:agents', 'section:encounters']}
           sx={{ minWidth: 0, '& .MuiTreeItem-label': { fontSize: 13 } }}
         />
       </Box>
@@ -116,6 +123,7 @@ export default function ProjectTree({
         <MenuItem onClick={() => { setAddAnchor(null); onCreateLore(selected?.kind === 'folder' ? selected.path : null) }}>Lore page</MenuItem>
         <MenuItem onClick={() => { setAddAnchor(null); onCreateStructure(selected?.kind === 'folder' ? selected.path : 'lore') }}>Structure page</MenuItem>
         <MenuItem onClick={() => { setAddAnchor(null); onCreateCategory() }}>Lore category</MenuItem>
+        <MenuItem onClick={() => { setAddAnchor(null); onCreateEncounter() }}>Encounter</MenuItem>
         <MenuItem onClick={() => { setAddAnchor(null); onCreateAgent() }}>Agent</MenuItem>
       </Menu>
       <Menu anchorEl={moreAnchor} open={Boolean(moreAnchor)} onClose={() => setMoreAnchor(null)}>

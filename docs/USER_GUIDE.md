@@ -1,6 +1,6 @@
 # Storywriter User Guide
 
-This guide covers installation, project organization, writing, lore, timelines, AI assistants, Git, PDF export, local data, backups, and troubleshooting.
+This guide covers installation, project organization, writing, lore, timelines, AI assistants, Git, PDF and EPUB export, local data, backups, and troubleshooting.
 
 ## Contents
 
@@ -14,7 +14,7 @@ This guide covers installation, project organization, writing, lore, timelines, 
 - [AI assistants](#ai-assistants)
 - [Conversation history](#conversation-history)
 - [Git integration](#git-integration)
-- [PDF export](#pdf-export)
+- [PDF and EPUB export](#pdf-and-epub-export)
 - [Project and application data](#project-and-application-data)
 - [Backups and safe usage](#backups-and-safe-usage)
 - [Troubleshooting](#troubleshooting)
@@ -96,7 +96,7 @@ Moving or deleting a project outside Storywriter can leave a stale recent entry.
 
 The top toolbar shows the project and active file and provides:
 
-- PDF export
+- PDF and EPUB export
 - Git pull, commit, and push
 - Light/dark theme toggle
 - New/open/close project actions
@@ -146,6 +146,29 @@ Font family and base size are project-wide settings. They are saved in the proje
 - Zoom is project-wide and does not change the saved font size or intended pagination.
 
 If a system font is unavailable on another computer, the editor falls back to an available serif font. Use bundled Literata when consistent cross-device appearance matters.
+
+### Proofreading
+
+Storywriter checks US English in chapters and lore as you type. Checks run locally using Harper and additional punctuation rules. They require no internet connection or API key. The checker skips links and code.
+
+- Red underlines flag spelling and typos. Blue underlines flag grammar or punctuation, including missing commas, spacing, and possible missing sentence endings.
+- Right-click an underline to see suggestions. Choose a replacement to apply it, or **Ignore** to dismiss the occurrence. A visible `␣` represents a space. Undo works on accepted corrections.
+- Use **Add to dictionary** for names or invented words. The dictionary is shared by projects on this computer.
+- Open the checkmark beside **Undo** to review suggestions in order, remove dictionary entries, or turn off **Check as I type**.
+
+Underlines and dictionary entries stay out of Markdown and exported books. Proofreading only changes your text when you accept a suggestion.
+
+### Automatic punctuation
+
+The document editor replaces these shortcuts as you type. Press **Backspace** immediately after a replacement to restore the original characters.
+
+| Type | Result |
+| --- | --- |
+| `--` | — (em dash) |
+| `...` | … (ellipsis) |
+| `(c)`, `(r)`, `(tm)` | ©, ®, ™ |
+
+Quotes and apostrophes stay as typed. Pasted text, existing documents, and code blocks keep their original punctuation. Typing `---` at the start of a paragraph still creates a horizontal rule.
 
 ### Toolbar and shortcuts
 
@@ -312,6 +335,8 @@ Tools are granted per agent:
 | `edit_lore` | Replace exact text in an existing lore page. Ambiguous matches fail unless `replace_all: true`. |
 | `read_timeline` | Read timeline rows with row index, date, time, event, lore path, and a short row SHA event id. |
 | `edit_timeline` | Add timeline events and remove timeline rows by event id, then sort the result. |
+| `read_encounter` | List encounter paths and image filenames, or read one encounter including positions, properties, notes and pause times. |
+| `edit_encounter` | Create encounters or apply changes to objects, images, duration, keyframes, properties, notes and pauses. |
 | `read_structure` | Read all structure documents or a single document by path, including structure IDs and numbered point descriptions. |
 | `edit_structure` | Create a structure document, add a substructure, update fields or points by ID, or remove a structure and its descendants. |
 | `select_range` | Open a story/lore file and select an exact visible text occurrence. |
@@ -321,6 +346,14 @@ Tools are granted per agent:
 Write tools are constrained to their respective project folders. Story files created by AI must follow `story/chapter_<number>.md`. File paths are validated against traversal outside the project. For targeted changes, the assistant must use an edit tool with exact `old_text` and `new_text`; the edit fails if the copied old text is missing or occurs more than once, unless it explicitly sets `replace_all`.
 
 After a write tool runs, the project tree refreshes. If the changed file is open, the editor reloads it. Unsaved local changes are saved before sending a message, but you should still review and commit before broad AI editing tasks.
+
+### Editing encounters with an agent
+
+Enable **Read encounters and image lists** and **Create and edit encounters** on the agent. Read access alone is enough to review a scene. Editing an existing encounter requires the revision returned by a read. Image lists contain paths only. Grant `view_image` separately to inspect the artwork.
+
+For example, ask “In the open encounter, move Mara to 60% across and 30% down at 4.5 seconds. Change her HP to 80 instantly and pause on a note that says ‘The shield fades.’ Keep everyone else unchanged.”
+
+The editor pauses manual editing while the agent works. Each batch saves together and refreshes the open encounter. A stale revision or invalid change rejects the batch. Agent edits are saved directly and are outside the editor's undo history.
 
 ### Summaries
 
@@ -385,9 +418,23 @@ Recommended project `.gitignore`:
 
 Whether to version conversations or exported PDFs is ultimately a project choice.
 
-## PDF export
+## PDF and EPUB export
 
-Choose **PDF** and select an output filename. Storywriter exports only numbered chapter files from `story/`, in numeric order.
+Open **Export options** in the toolbar. The book title defaults to the project title. Use **Choose cover** to browse project images or **Import from computer** to copy an image into the project.
+
+Choose **Add image** beside a chapter, select an image, then choose **End of chapter** or **After page**. In PDF, page 1 means the first printed page of that chapter. Images at the same position appear in list order. Covers and inserts fit without cropping and do not count toward page numbers.
+
+Choose **Save options** to store settings in `.storywriter_project.json` without changing chapter Markdown. Choose **PDF** or **EPUB** in the toolbar to export with the saved options and select a filename.
+
+Storywriter exports only numbered chapter files from `story/`, in numeric order.
+
+### EPUB
+
+EPUB 3 readers reflow text to fit the screen and the reader’s font settings. Open the reader’s table of contents to jump to a chapter. **After page** uses manual page breaks in each chapter. For example, an image after page 2 appears at the second manual break. If the chapter has fewer breaks, the image appears at the end, before any **End of chapter** illustrations.
+
+Use project assets for images so readers can display them offline. Import remote images and update their links before exporting. Storywriter converts SVG, WebP, and AVIF images to PNG for the book and keeps the originals in the project.
+
+### PDF
 
 The export uses:
 
@@ -399,7 +446,7 @@ The export uses:
 - Explicit page breaks
 - A forced page break between chapters
 - Page numbers
-- Chapter headings as PDF outline/navigation entries where supported by the viewer
+- A bookmark for each chapter in the PDF viewer’s outline or bookmarks panel
 
 Lore, timeline, agents, AI conversations, and summaries are excluded.
 

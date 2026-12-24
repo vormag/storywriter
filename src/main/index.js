@@ -16,7 +16,8 @@ import {
 import { configureAiToolEvents } from './aiTools.js'
 import { setOpenAiKey } from './credentialService.js'
 import { runGit } from './gitService.js'
-import { exportStoryPdf, getPdfExportData } from './pdfService.js'
+import { exportStoryEpub } from './epubService.js'
+import { exportStoryPdf } from './pdfService.js'
 import {
   activateProject,
   chooseAndCreateProject,
@@ -29,6 +30,7 @@ import {
   renameEntry,
   resolveProjectPath,
   searchProject,
+  saveExportOptions,
   updateProjectTypography,
   updateWorkspacePreferences,
   writeDocument
@@ -78,7 +80,8 @@ function registerIpc() {
     if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) throw new Error('Unsupported link type.')
     return shell.openExternal(url.toString())
   })
-  ipcMain.handle('export:pdfData', () => getPdfExportData())
+  ipcMain.handle('project:saveExportOptions', (_event, root, options) => saveExportOptions(root, options))
+  ipcMain.handle('export:epub', () => exportStoryEpub(mainWindow))
   ipcMain.handle('export:pdf', () => exportStoryPdf({
     parent: mainWindow,
     preloadPath,
@@ -91,7 +94,8 @@ function registerIpc() {
   ipcMain.handle('project:create', (_event, title) => chooseAndCreateProject(mainWindow, title))
   ipcMain.handle('project:refresh', () => refreshProject())
   ipcMain.handle('project:search', (_event, query) => searchProject(query))
-  ipcMain.handle('images:upload', () => chooseAndImportAssets(mainWindow))
+  ipcMain.handle('images:encounter', (_event, kind) => chooseAndImportAssets(mainWindow, kind))
+  ipcMain.handle('images:upload', (_event, single) => chooseAndImportAssets(mainWindow, null, single))
   ipcMain.handle('workspace:update', (_event, payload) => updateWorkspacePreferences(payload))
   ipcMain.handle('project:updateTypography', (_event, payload) => updateProjectTypography(payload))
   ipcMain.handle('git:run', (_event, payload) => runGit(payload))

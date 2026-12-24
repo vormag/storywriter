@@ -358,3 +358,19 @@ html[data-pdf-export] body {
 .tiptap-editor-scale .ProseMirror table tr:not(:last-child) { border-bottom: 1px solid #aaa; margin-bottom: -1px; }
 .tiptap-editor-scale .ProseMirror table p { margin: 0; text-align: inherit; }
 .tiptap-editor-scale .ProseMirror .selectedCell { background: rgba(100, 140, 200, 0.2); }
+
+.ProseMirror .proof-spelling,
+.ProseMirror .proof-grammar {
+  text-decoration: underline wavy #dc3545;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+  cursor: text;
+}
+
+.ProseMirror .proof-grammar {
+  text-decoration-color: #3184ed;
+}
+
+.ProseMirror .proof-active {
+  background-color: rgba(75, 145, 245, 0.22);
+}
