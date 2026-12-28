@@ -14,6 +14,7 @@ import {
   FiZoomIn,
   FiZoomOut
 } from 'react-icons/fi'
+import { LuQuote } from 'react-icons/lu'
 import Proofreading from './Proofreading'
 import { ProofreadingPlugin, proofKey } from '../editor/proofreadingPlugin'
 import StarterKit from '@tiptap/starter-kit'
@@ -330,6 +331,7 @@ export default function DocumentEditor({
   const [rangeStyle, setRangeStyle] = useState({
     bold: false,
     italic: false,
+    blockquote: false,
     heading: 0,
     undo: false,
     redo: false
@@ -428,6 +430,7 @@ export default function DocumentEditor({
     setRangeStyle({
       bold: editor.isActive('bold'),
       italic: editor.isActive('italic'),
+      blockquote: editor.isActive('blockquote'),
       heading: [1, 2, 3].find(level => editor.isActive('heading', { level })) || 0,
       undo: editor.can().undo(),
       redo: editor.can().redo()
@@ -753,6 +756,9 @@ export default function DocumentEditor({
         </ToolButton>
         <ToolButton title="Italic (Ctrl+I)" active={rangeStyle.italic} onClick={() => editor?.chain().focus().toggleItalic().run()}>
           <FiItalic size={iconSize} />
+        </ToolButton>
+        <ToolButton title="Quote" active={rangeStyle.blockquote} onClick={() => editor?.chain().focus().toggleBlockquote().run()}>
+          <LuQuote size={iconSize} />
         </ToolButton>
         <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
         <ToolButton title="Add image" onClick={() => setImageDialogOpen(true)}>

@@ -133,7 +133,7 @@ export default function PdfExportView() {
     .pdf-document h6 { font-size: ${baseSize}px; }
     .pdf-document ul,
     .pdf-document ol { margin: 0 0 0.75em; padding-left: 1.6em; }
-    .pdf-document blockquote { margin: 0 0 0.75em; padding-left: 0.9em; color: #555; border-left: 3px solid #c8c8c8; }
+    .pdf-document blockquote { margin: 0 0 0.75em; padding-left: 0.9em; border-left: 3px solid #c8c8c8; }
     .pdf-document pre { margin: 0 0 0.75em; padding: 0.65em 0.8em; overflow: hidden; background: #f3f3f3; border-radius: 3px; font-family: Consolas, monospace; }
     .pdf-document code { font-family: Consolas, monospace; }
     .pdf-document table { width: 100%; border-collapse: collapse; margin: 0 0 0.75em; }

@@ -150,7 +150,8 @@ html[data-pdf-export] body {
   min-height: var(--rm-page-height, 1123px);
   outline: none;
   color: #191919;
-  background: #fff;
+  --story-paper: #fff;
+  background: var(--story-paper);
   border: 1px solid #c6c9ce;
   box-shadow: 0 2px 7px rgb(30 35 40 / 18%);
   font-family: var(--story-font-family), serif;
@@ -194,7 +195,6 @@ html[data-pdf-export] body {
 .tiptap-editor-scale .ProseMirror blockquote {
   margin: 0 0 0.75em;
   padding-left: 0.9em;
-  color: #555;
   border-left: 3px solid #c8c8c8;
 }
 
@@ -269,6 +269,11 @@ html[data-pdf-export] body {
 .assistant-markdown table { display: block; max-width: 100%; margin: 0 0 0.65em; overflow-x: auto; border-collapse: collapse; }
 .assistant-markdown th,
 .assistant-markdown td { padding: 3px 6px; border: 1px solid var(--mui-palette-divider); text-align: left; }
+
+/* Pagination floats move text across pages but leave block borders underneath. */
+.tiptap-editor-scale .ProseMirror .rm-page-break > .breaker {
+  background: var(--story-paper);
+}
 
 .tiptap-editor-scale .ProseMirror .rm-page-footer,
 .tiptap-editor-scale .ProseMirror .rm-page-header {
