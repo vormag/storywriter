@@ -65,7 +65,7 @@ function inlineNodes(nodes, marks = [], resolveImageSrc) {
   })
 }
 
-function blockNode(node, resolveImageSrc) {
+function blockNode(node, resolveImageSrc, source) {
   switch (node.type) {
     case 'table':
       return {
@@ -94,14 +94,14 @@ function blockNode(node, resolveImageSrc) {
       return {
         type: node.ordered ? 'orderedList' : 'bulletList',
         ...(node.ordered ? { attrs: { start: node.start || 1, type: null } } : {}),
-        content: (node.children || []).map(child => blockNode(child, resolveImageSrc)).filter(Boolean)
+        content: (node.children || []).map(child => blockNode(child, resolveImageSrc, source)).filter(Boolean)
       }
     case 'listItem': {
-      const content = (node.children || []).map(child => blockNode(child, resolveImageSrc)).filter(Boolean)
+      const content = (node.children || []).map(child => blockNode(child, resolveImageSrc, source)).filter(Boolean)
       return { type: 'listItem', content: content.length ? content : [{ type: 'paragraph' }] }
     }
     case 'blockquote':
-      return { type: 'blockquote', content: (node.children || []).map(child => blockNode(child, resolveImageSrc)).filter(Boolean) }
+      return { type: 'blockquote', content: (node.children || []).map(child => blockNode(child, resolveImageSrc, source)).filter(Boolean) }
     case 'code':
       return {
         type: 'codeBlock',
@@ -109,7 +109,9 @@ function blockNode(node, resolveImageSrc) {
         content: node.value ? [{ type: 'text', text: node.value }] : []
       }
     case 'thematicBreak':
-      return { type: 'horizontalRule' }
+      return source.slice(node.position.start.offset, node.position.end.offset).trim() === '***'
+        ? { type: 'storySceneBreak' }
+        : { type: 'horizontalRule' }
     case 'html':
       return /<!--\s*pagebreak\s*-->/i.test(node.value)
         ? { type: 'storyPageBreak' }
@@ -133,7 +135,7 @@ export function markdownToDocument(markdown, options = {}) {
   for (const node of tree.children) {
     const { start, end } = node.position
     addBlankLines(start.line - previousEnd - (previousEnd ? 2 : 1))
-    const block = blockNode(node, options.resolveImageSrc)
+    const block = blockNode(node, options.resolveImageSrc, source)
     if (block) content.push(block)
     previousEnd = end.line
   }
@@ -215,6 +217,8 @@ function serializeBlock(node, depth = 0) {
       const value = (node.content || []).map(child => child.text || '').join('')
       return `\`\`\`${node.attrs?.language || ''}\n${value}\n\`\`\``
     }
+    case 'storySceneBreak':
+      return '***'
     case 'horizontalRule':
       return '---'
     case 'storyPageBreak':

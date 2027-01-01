@@ -36,7 +36,7 @@ import {
   Typography
 } from '@mui/material'
 import { documentToMarkdown, markdownToDocument } from '../editor/markdownAdapter'
-import { StoryImage, StoryPageBreak, StoryTableExtensions, StoryTypography } from '../editor/storyExtensions'
+import { StoryImage, StoryPageBreak, StorySceneBreak, StoryTableExtensions, StoryTypography } from '../editor/storyExtensions'
 
 const A4 = { width: 794, height: 1123 }
 const LETTER = { width: 816, height: 1056 }
@@ -372,6 +372,7 @@ export default function DocumentEditor({
     StoryTypography,
     ProofreadingPlugin,
     StoryPageBreak,
+    StorySceneBreak,
     StoryImage,
     ...StoryTableExtensions,
     PaginationPlus.configure({

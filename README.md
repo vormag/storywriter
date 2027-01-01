@@ -107,7 +107,7 @@ My Novel/
 
 ### Story
 
-Story files must be named `story/chapter_<number>.md`. Their numeric suffix controls chapter order; the first level-one heading is the title shown in the tree.
+Story files use `chapter_<number>.md` inside `story/` or its subfolders. Right-click Story to create a folder, then drag chapters into it. Chapter numbers control export order across all folders. The first level-one heading supplies the title shown in the tree.
 
 ### Lore
 

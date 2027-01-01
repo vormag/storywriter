@@ -42,7 +42,7 @@ contextBridge.exposeInMainWorld('storywriter', {
   refreshProject: () => ipcRenderer.invoke('project:refresh'),
   searchProject: query => ipcRenderer.invoke('project:search', query),
   importEncounterImage: kind => ipcRenderer.invoke('images:encounter', kind),
-  uploadImages: (single = false) => ipcRenderer.invoke('images:upload', single),
+  uploadImages: (single = false, folder) => ipcRenderer.invoke('images:upload', single, folder),
   updateWorkspace: payload => ipcRenderer.invoke('workspace:update', payload),
   updateProjectTypography: payload => ipcRenderer.invoke('project:updateTypography', payload),
   runGit: payload => ipcRenderer.invoke('git:run', payload),

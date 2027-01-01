@@ -104,15 +104,25 @@ The top toolbar shows the project and active file and provides:
 
 ### Project tree
 
-The left panel contains Story, Timeline, Lore, and Agents. Use:
+Right-click a project item to create another item of the same type, rename it, or delete it. In Story, Lore, and Assets, **New folder** creates a folder inside the clicked folder or alongside the clicked file. **New asset** imports images. Encounters and Agents use flat lists. Timeline and project sections cannot be renamed or deleted.
+
+To group chapters, right-click **Story** and choose **New folder**. Right-click a folder to create a chapter or another folder inside it. Drag a chapter onto a folder, or right-click the chapter and choose **Move to folder…**. Choose **Story** to move it back to the top level.
+
+Groups are subfolders on disk. Moving chapters preserves their numbers. Chapter numbering and export order apply to the entire story, including nested groups.
+
+The toolbar also provides these actions.
 
 - **+** to add a chapter, lore page, lore category, or agent.
 - **↻** to rescan the project after external filesystem changes.
 - **⋮** to rename or delete the selected item.
 
-Renaming a chapter changes its heading but preserves its numbered filename and ordering. Renaming lore items changes filesystem names to lowercase underscore-separated slugs and updates direct project-relative Markdown links where supported.
+Click the filename in the top bar to edit it. Press Enter to apply or Escape to cancel. The folder and extension stay fixed, and the title inside the file stays the same. Timeline has a fixed filename.
 
-Deleting a lore category recursively deletes its contents. This is a filesystem deletion; commit or back up the project first.
+For chapters, edit just the number. If the number is free, only that chapter moves. If it is taken, the existing chapter at that number and all later chapters move up one number, excluding the chapter you are moving. For example, changing chapter 1 to 2 moves the original chapters 2 and 3 to 3 and 4. Chapter 1 is then vacant.
+
+Using **Rename** in the project tree changes a chapter’s heading and preserves its numbered filename and ordering. Renaming lore items changes filesystem names to lowercase underscore-separated slugs and updates direct project-relative Markdown links where supported.
+
+Deleting a folder recursively deletes its contents. This is a filesystem deletion; commit or back up the project first.
 
 ### Resizing panels
 
@@ -168,7 +178,7 @@ The document editor replaces these shortcuts as you type. Press **Backspace** im
 | `...` | … (ellipsis) |
 | `(c)`, `(r)`, `(tm)` | ©, ®, ™ |
 
-Quotes and apostrophes stay as typed. Pasted text, existing documents, and code blocks keep their original punctuation. Typing `---` at the start of a paragraph still creates a horizontal rule.
+Quotes and apostrophes stay as typed. Pasted text, existing documents, and code blocks keep their original punctuation. Type `***` on its own line and press Enter or Space to insert a centered scene break. Typing `---` at the start of a paragraph still creates a horizontal rule.
 
 ### Toolbar and shortcuts
 
@@ -343,7 +353,7 @@ Tools are granted per agent:
 | `get_summary` | Generate or return a cached file summary. |
 | `view_image` | Inspect an image under `assets/` and return a concise visual description. |
 
-Write tools are constrained to their respective project folders. Story files created by AI must follow `story/chapter_<number>.md`. File paths are validated against traversal outside the project. For targeted changes, the assistant must use an edit tool with exact `old_text` and `new_text`; the edit fails if the copied old text is missing or occurs more than once, unless it explicitly sets `replace_all`.
+Write tools are constrained to their respective project folders. Story files created by AI must use `chapter_<number>.md` inside `story/` or one of its subfolders. File paths are validated against traversal outside the project. For targeted changes, the assistant must use an edit tool with exact `old_text` and `new_text`; the edit fails if the copied old text is missing or occurs more than once, unless it explicitly sets `replace_all`.
 
 After a write tool runs, the project tree refreshes. If the changed file is open, the editor reloads it. Unsaved local changes are saved before sending a message, but you should still review and commit before broad AI editing tasks.
 
@@ -426,7 +436,7 @@ Choose **Add image** beside a chapter, select an image, then choose **End of cha
 
 Choose **Save options** to store settings in `.storywriter_project.json` without changing chapter Markdown. Choose **PDF** or **EPUB** in the toolbar to export with the saved options and select a filename.
 
-Storywriter exports only numbered chapter files from `story/`, in numeric order.
+Storywriter exports only numbered chapter files from `story/` and its subfolders in numeric order.
 
 ### EPUB
 

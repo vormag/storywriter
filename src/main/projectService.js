@@ -1,3 +1,5 @@
+import { chapterPath } from '../shared/story.js'
+import { chapterMoves, moveFiles, renamedFile, updateLinks } from './fileRename.js'
 import { dialog } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
@@ -5,6 +7,7 @@ import path from 'node:path'
 import { CONVERSATIONS_DIRECTORY, PROJECT_MARKER, SUMMARIES_DIRECTORY } from './constants.js'
 import {
   getWorkspacePreferences,
+  remapDocumentViews,
   updateRecent,
   updateWorkspacePreferences as saveWorkspacePreferences
 } from './settingsService.js'
@@ -149,6 +152,33 @@ export function structureDocumentPath(title, category = 'lore') {
   return `${folder}/${slug}${STRUCTURE_EXTENSION}`
 }
 
+// Keep a single ordered chapter list for numbering and export. Include empty folders for the tree.
+async function scanStory(directory) {
+  const story = []
+  const storyFolders = []
+  async function visit(absolute, relative) {
+    const entries = await fs.readdir(absolute, { withFileTypes: true })
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) {
+      if (entry.name.startsWith('.')) continue
+      const id = `${relative}/${entry.name}`
+      const file = path.join(absolute, entry.name)
+      if (entry.isDirectory()) {
+        storyFolders.push(id)
+        await visit(file, id)
+      } else if (entry.isFile()) {
+        const match = id.match(chapterPath)
+        if (!match) continue
+        const index = Number(match[1])
+        const label = await markdownTitle(file, `Chapter ${index}`)
+        story.push({ id, path: id, index, label, kind: 'chapter' })
+      }
+    }
+  }
+  await visit(directory, 'story')
+  story.sort((a, b) => a.index - b.index)
+  return { story, storyFolders }
+}
+
 async function buildProjectSnapshot() {
   const root = getActiveRoot()
   if (!activeProject) throw new Error('No project is open.')
@@ -166,21 +196,7 @@ async function buildProjectSnapshot() {
   encounters.sort((a, b) => a.label.localeCompare(b.label))
   const agentsDirectory = path.join(root, 'agents')
   const assetsDirectory = path.join(root, 'assets')
-  const storyEntries = await fs.readdir(storyDirectory, { withFileTypes: true })
-  const story = []
-  for (const entry of storyEntries) {
-    const match = entry.isFile() && entry.name.match(/^chapter_(\d+)\.md$/i)
-    if (!match) continue
-    const relativePath = `story/${entry.name}`
-    story.push({
-      id: relativePath,
-      path: relativePath,
-      index: Number(match[1]),
-      label: await markdownTitle(path.join(storyDirectory, entry.name), `Chapter ${Number(match[1])}`),
-      kind: 'chapter'
-    })
-  }
-  story.sort((a, b) => a.index - b.index)
+  const { story, storyFolders } = await scanStory(storyDirectory)
   return {
     root,
     title: activeProject.title,
@@ -188,6 +204,7 @@ async function buildProjectSnapshot() {
     preferences: await getWorkspacePreferences(root),
     tree: {
       story,
+      storyFolders,
       encounters,
       lore: await scanLoreDirectory(loreDirectory, 'lore'),
       agents: await scanAgentsDirectory(agentsDirectory),
@@ -228,9 +245,8 @@ async function initializeProject(root, title) {
   await fs.mkdir(path.join(root, CONVERSATIONS_DIRECTORY), { recursive: true })
   await fs.mkdir(path.join(root, SUMMARIES_DIRECTORY), { recursive: true })
 
-  const storyEntries = await fs.readdir(storyDirectory, { withFileTypes: true })
-  const hasChapter = storyEntries.some(entry => entry.isFile() && /^chapter_\d+\.md$/i.test(entry.name))
-  if (!hasChapter) {
+  const { story } = await scanStory(storyDirectory)
+  if (!story.length) {
     await atomicWrite(path.join(storyDirectory, 'chapter_001.md'), '# Chapter 1\n\n')
   }
   if (!(await pathExists(path.join(root, 'TIMELINE.md')))) {
@@ -358,6 +374,15 @@ export async function updateProjectTypography(payload = {}) {
   return buildProjectSnapshot()
 }
 
+function projectFolder(value, roots) {
+  const folder = normalizeRelative(value)
+  const parts = folder.split('/')
+  if (!roots.includes(parts[0]) || parts.some(part => !part || part === '.' || part === '..')) {
+    throw new Error('Invalid project folder.')
+  }
+  return folder
+}
+
 export async function createEntry(payload) {
   const kind = payload?.kind
   if (kind === 'structure') {
@@ -374,15 +399,18 @@ export async function createEntry(payload) {
     const snapshot = await buildProjectSnapshot()
     const next = Math.max(0, ...snapshot.tree.story.map(item => item.index)) + 1
     const filename = `chapter_${String(next).padStart(3, '0')}.md`
-    const relativePath = `story/${filename}`
+    const folder = payload.parent || 'story'
+    if (folder !== 'story' && !snapshot.tree.storyFolders.includes(folder)) throw new Error('Choose a folder in Story.')
+    const relativePath = `${folder}/${filename}`
     await atomicWrite(resolveProjectPath(relativePath), `# ${payload.title?.trim() || `Chapter ${next}`}\n\n`)
     return { path: relativePath, project: await buildProjectSnapshot() }
   }
 
   if (kind === 'category') {
-    const relativePath = `lore/${slugify(payload.title)}`
+    const parent = projectFolder(payload.parent || 'lore', ['story', 'lore', 'assets'])
+    const relativePath = `${parent}/${slugify(payload.title)}`
     const target = resolveProjectPath(relativePath)
-    if (await pathExists(target)) throw new Error('That lore category already exists.')
+    if (await pathExists(target)) throw new Error('That folder already exists.')
     await fs.mkdir(target, { recursive: false })
     return { path: relativePath, project: await buildProjectSnapshot() }
   }
@@ -485,9 +513,23 @@ export async function searchProject(query) {
   return { query: value, matches, truncated }
 }
 
-async function rewriteRelativeLinks(oldRelative, newRelative) {
-  const oldPath = normalizeRelative(oldRelative)
-  const newPath = normalizeRelative(newRelative)
+async function rewriteRelativeLinks(oldPath, newPath, moves = new Map([[oldPath, newPath]]), undo = []) {
+  const root = getActiveRoot()
+  const options = activeProject.exportOptions ?? activeProject.pdfExport
+  const moved = value => moves.has(value) || value?.startsWith(`${oldPath}/`)
+  const update = value => moves.get(value) ?? (moved(value) ? newPath + value.slice(oldPath.length) : value)
+  if (options && (moved(options.cover) || options.images?.some(item => moved(item.image) || moved(item.chapter)))) {
+    await saveExportOptions(root, {
+      ...options,
+      cover: update(options.cover),
+      images: (options.images || []).map(item => ({ ...item, image: update(item.image), chapter: update(item.chapter) }))
+    })
+    undo.push(() => saveExportOptions(root, options))
+  }
+  async function replace(file, content, updated) {
+    await atomicWrite(file, updated, { expectedContent: content })
+    undo.push(() => atomicWrite(file, content, { expectedContent: updated }))
+  }
   if (/^assets\/(participants|obstacles)\//.test(oldPath) && oldPath !== newPath) {
     for (const entry of await fs.readdir(resolveProjectPath('encounters'), { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.json')) continue
@@ -498,23 +540,54 @@ async function rewriteRelativeLinks(oldRelative, newRelative) {
       const matches = data.objects.filter(item => item.image === oldPath)
       if (!matches.length) continue
       for (const item of matches) item.image = newPath
-      await atomicWrite(file, JSON.stringify(data, null, 2) + '\n', { expectedContent: content })
+      await replace(file, content, JSON.stringify(data, null, 2) + '\n')
     }
   }
+  const previousPaths = new Map([...moves].map(([from, to]) => [to, from]))
   for (const file of await collectMarkdownFiles()) {
     const current = await fs.readFile(file, 'utf8')
-    const updated = current.replaceAll(`](${oldPath})`, `](${newPath})`)
-    if (updated !== current) await atomicWrite(file, updated)
+    const relative = normalizeRelative(path.relative(root, file))
+    const updated = updateLinks(current, relative, moves, previousPaths.get(relative)).replaceAll(`](${oldPath}/`, `](${newPath}/`)
+    if (updated !== current) await replace(file, current, updated)
   }
+}
+
+async function renameFile(source, name) {
+  const moves = chapterPath.test(source)
+    ? chapterMoves((await buildProjectSnapshot()).tree.story, source, name)
+    : new Map([[source, renamedFile(source, name)]])
+  return applyMoves(source, moves)
+}
+
+async function applyMoves(source, moves, references = moves) {
+  const root = getActiveRoot()
+  const destination = moves.get(source) ?? source
+  if (destination !== source) {
+    await moveFiles(root, moves, async undo => {
+      await rewriteRelativeLinks(source, destination, references, undo)
+      await remapDocumentViews(root, references)
+    })
+  }
+  return { path: destination, project: await buildProjectSnapshot() }
 }
 
 export async function renameEntry(payload) {
   const relativePath = normalizeRelative(payload.path)
+  if (payload.destinationFolder !== undefined) {
+    const { story, storyFolders } = await scanStory(resolveProjectPath('story'))
+    const folder = payload.destinationFolder
+    if (!story.some(item => item.path === relativePath) || (folder !== 'story' && !storyFolders.includes(folder))) {
+      throw new Error('Choose an existing chapter and Story folder.')
+    }
+    const destination = `${folder}/${path.posix.basename(relativePath)}`
+    return applyMoves(relativePath, new Map([[relativePath, destination]]))
+  }
   const newName = String(payload.newName || '').trim()
   if (!newName) throw new Error('A name is required.')
   if (relativePath === 'TIMELINE.md') throw new Error('Timeline cannot be renamed.')
+  if (payload.filenameOnly) return renameFile(relativePath, newName)
 
-  if (/^story\/chapter_\d+\.md$/i.test(relativePath)) {
+  if (chapterPath.test(relativePath)) {
     const target = resolveProjectPath(relativePath)
     const current = await fs.readFile(target, 'utf8')
     const updated = /^#\s+.+$/m.test(current)
@@ -522,6 +595,18 @@ export async function renameEntry(payload) {
       : `# ${newName}\n\n${current}`
     await atomicWrite(target, updated)
     return { path: relativePath, project: await buildProjectSnapshot() }
+  }
+
+  if (relativePath.startsWith('story/')) {
+    const { story, storyFolders } = await scanStory(resolveProjectPath('story'))
+    if (!storyFolders.includes(relativePath)) throw new Error('Unknown Story folder.')
+    const destination = `${path.posix.dirname(relativePath)}/${slugify(newName)}`
+    const moves = new Map([[relativePath, destination]])
+    const references = new Map(moves)
+    for (const item of story) {
+      if (item.path.startsWith(relativePath + '/')) references.set(item.path, destination + item.path.slice(relativePath.length))
+    }
+    return applyMoves(relativePath, moves, references)
   }
 
   if (encounterPath.test(relativePath) || /^agents\/[^/]+\.json$/i.test(relativePath)) {
@@ -549,14 +634,6 @@ export async function renameEntry(payload) {
       throw new Error('An asset with that name already exists.')
     }
     if (nextRelative !== relativePath) await fs.rename(target, nextTarget)
-    const options = activeProject.exportOptions ?? activeProject.pdfExport
-    if (options && (options.cover === relativePath || options.images.some(item => item.image === relativePath))) {
-      await saveExportOptions(getActiveRoot(), {
-        ...options,
-        cover: options.cover === relativePath ? nextRelative : options.cover,
-        images: options.images.map(item => item.image === relativePath ? { ...item, image: nextRelative } : item)
-      })
-    }
     await rewriteRelativeLinks(relativePath, nextRelative)
     return { path: nextRelative, project: await buildProjectSnapshot() }
   }
@@ -654,8 +731,8 @@ async function uniqueAssetPath(filename, directory) {
   throw new Error('Could not create a unique asset filename.')
 }
 
-export async function chooseAndImportAssets(mainWindow, kind, single = false) {
-  const directory = kind ? imageDirectory(kind) : 'assets'
+export async function chooseAndImportAssets(mainWindow, kind, single = false, folder = 'assets') {
+  const directory = kind ? imageDirectory(kind) : projectFolder(folder, ['assets'])
   const allowed = kind ? new Set(['.png', '.svg']) : IMAGE_EXTENSIONS
   const result = await dialog.showOpenDialog(mainWindow, {
     title: kind ? `Import ${kind} image` : 'Add images to assets',

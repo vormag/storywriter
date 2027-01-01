@@ -1,4 +1,4 @@
-import { Extension, Node } from '@tiptap/core'
+import { Extension, Node, nodeInputRule } from '@tiptap/core'
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
 import { copyright, ellipsis, emDash, registeredTrademark, trademark } from '@tiptap/extension-typography'
 
@@ -24,6 +24,20 @@ const alignedCell = extension => extension.extend({
 })
 
 export const StoryTableExtensions = [Table, TableRow, alignedCell(TableCell), alignedCell(TableHeader)]
+
+export const StorySceneBreak = Node.create({
+  name: 'storySceneBreak',
+  // Handle *** before StarterKit's horizontal rule input rule.
+  priority: 110,
+  group: 'block',
+  atom: true,
+  parseHTML: () => [{ tag: 'div.story-scene-break' }],
+  renderHTML: () => ['div', { class: 'story-scene-break', role: 'separator', 'aria-label': 'Scene break' }, '* * *'],
+  renderText: () => '***',
+  addInputRules() {
+    return [nodeInputRule({ find: /^\*{3}\s$/, type: this.type })]
+  }
+})
 
 export const StoryPageBreak = Node.create({
   name: 'storyPageBreak',

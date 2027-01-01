@@ -38,9 +38,12 @@ export const createEntry = createAsyncThunk('workspace/createEntry', async paylo
   return { ...result, document }
 })
 
-export const renameEntry = createAsyncThunk('workspace/renameEntry', async payload => {
+export const renameEntry = createAsyncThunk('workspace/renameEntry', async (payload, { getState }) => {
+  const active = getState().workspace.activePath
   const result = await api().renameEntry(payload)
-  const document = /\.(md|json)$/i.test(result.path || '') ? await api().readDocument(result.path) : null
+  const movedChild = payload.path.startsWith('story/') && active?.startsWith(payload.path + '/')
+  const documentPath = movedChild ? result.path + active.slice(payload.path.length) : result.path
+  const document = /\.(md|json)$/i.test(documentPath || '') ? await api().readDocument(documentPath) : null
   return { ...result, document, oldPath: payload.path }
 })
 
@@ -185,12 +188,13 @@ const workspaceSlice = createSlice({
       })
       .addCase(renameEntry.fulfilled, (state, action) => {
         state.project = action.payload.project
+        if (action.meta.arg.filenameOnly || action.payload.oldPath.startsWith('story/')) state.preferences = action.payload.project.preferences
         if (action.payload.document) {
           state.activePath = action.payload.document.path
           state.content = action.payload.document.content
           state.dirty = false
           state.saveStatus = 'saved'
-        } else if (state.activePath?.startsWith(`${action.payload.oldPath}/`)) {
+        } else if (state.activePath === action.payload.oldPath || state.activePath?.startsWith(`${action.payload.oldPath}/`)) {
           state.activePath = `${action.payload.path}${state.activePath.slice(action.payload.oldPath.length)}`
         }
       })

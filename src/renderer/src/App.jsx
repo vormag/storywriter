@@ -36,6 +36,7 @@ import {
   Tooltip,
   Typography
 } from '@mui/material'
+import HeaderFilename from './components/HeaderFilename'
 import ProjectTree from './components/ProjectTree'
 import DocumentEditor from './components/DocumentEditor'
 import TimelineEditor from './components/TimelineEditor'
@@ -185,7 +186,7 @@ function TextDialog({ dialog, loreFolders, onClose, onSubmit }) {
           )}
           {(structure || dialog.type === 'lore') && (
             <TextField select label="Category" value={category} onChange={event => setCategory(event.target.value)}>
-              {structure && <MenuItem value="lore">Lore</MenuItem>}
+              <MenuItem value="lore">Lore</MenuItem>
               {loreFolders.map(folder => <MenuItem key={folder.path} value={folder.path}>{structure ? folder.path.slice(5) : folder.label}</MenuItem>)}
               {!structure && !loreFolders.length && <MenuItem value="lore/notes">notes</MenuItem>}
             </TextField>
@@ -646,7 +647,7 @@ export default function App({ themeMode, onThemeToggle }) {
     const dialog = textDialog
     setTextDialog(null)
     if (dialog.type === 'project') dispatchAfterSave(createProject(value))
-    if (dialog.type === 'category') dispatchAfterSave(createEntry({ kind: 'category', title: value }))
+    if (dialog.type === 'category') dispatchAfterSave(createEntry({ kind: 'category', title: value, parent: dialog.parent }))
     if (dialog.type === 'lore') dispatchAfterSave(createEntry({ kind: 'lore', title: value, category }))
     if (dialog.type === 'structure') {
       const result = await dispatchAfterSave(createEntry({ kind: 'structure', title: value, category, size }))
@@ -710,7 +711,18 @@ export default function App({ themeMode, onThemeToggle }) {
             persistPreference({ leftOpen: next })
           }}><FiMenu size={iconSize} /></IconButton></Tooltip>
           <Typography variant="body2" sx={{ fontWeight: 600, ml: 0.5 }} noWrap>{workspace.project.title}</Typography>
-          {workspace.activePath && <Typography variant="caption" color="text.secondary" noWrap sx={{ ml: 1 }}>— {workspace.activePath}</Typography>}
+          {workspace.activePath && (
+            <HeaderFilename key={workspace.activePath} path={workspace.activePath} onRename={async newName => {
+              const pending = pendingViewSaveRef.current
+              if (pending) {
+                window.clearTimeout(viewSaveTimerRef.current)
+                pendingViewSaveRef.current = null
+                await dispatch(persistPreferences(pending))
+              }
+              const result = await dispatchAfterSave(renameEntry({ path: workspace.activePath, newName, filenameOnly: true }))
+              return renameEntry.fulfilled.match(result)
+            }} />
+          )}
           <Box sx={{ flex: 1 }} />
           <Button disabled={exportBusy} onClick={() => setExportOpen(true)} startIcon={<FiSliders size={14} />} sx={{ whiteSpace: 'nowrap' }}>Export options</Button>
           <Button disabled={exportBusy} onClick={() => exportBook('PDF')} startIcon={<FiFileText size={14} />} sx={{ minWidth: 0, px: 0.75 }}>PDF</Button>
@@ -741,10 +753,19 @@ export default function App({ themeMode, onThemeToggle }) {
             project={workspace.project}
             activePath={workspace.activePath}
             onOpen={openDocument}
-            onCreateChapter={() => dispatchAfterSave(createEntry({ kind: 'chapter' }))}
+            onCreateChapter={parent => dispatchAfterSave(createEntry({ kind: 'chapter', parent }))}
+            onMoveChapter={(path, destinationFolder) => dispatchAfterSave(renameEntry({ path, destinationFolder }))}
             onCreateLore={category => setTextDialog({ type: 'lore', title: 'New lore page', category })}
             onCreateStructure={category => setTextDialog({ type: 'structure', title: 'New structure page', category })}
-            onCreateCategory={() => setTextDialog({ type: 'category', title: 'New lore category' })}
+            onCreateCategory={parent => setTextDialog({ type: 'category', parent, title: parent ? 'New folder' : 'New lore category' })}
+            onImportAssets={async folder => {
+              try {
+                const result = await window.storywriter.uploadImages(false, folder)
+                if (result.assets.length) dispatch(refreshProject())
+              } catch (error) {
+                setNotice(error.message)
+              }
+            }}
             onCreateEncounter={() => setTextDialog({ type: 'encounter', title: 'New encounter', label: 'Encounter name' })}
             onCreateAgent={() => setTextDialog({ type: 'agent', title: 'New agent', label: 'Agent name' })}
             onRename={item => setTextDialog({ type: 'rename', title: 'Rename', initial: item.label, action: 'Rename', item })}
@@ -902,7 +923,7 @@ export default function App({ themeMode, onThemeToggle }) {
       {searchScope && <SearchPopup scope={searchScope} filePath={workspace.activePath} content={workspace.content} onClose={() => setSearchScope(null)} onOpenResult={openSearchResult} />}
       <Dialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
         <DialogTitle>Delete {deleteTarget?.label}?</DialogTitle>
-        <DialogContent><DialogContentText>This removes the item from disk. A lore category also removes everything inside it.</DialogContentText></DialogContent>
+        <DialogContent><DialogContentText>{deleteTarget?.children ? 'This deletes the folder and everything inside it from disk.' : 'This deletes the file from disk.'}</DialogContentText></DialogContent>
         <DialogActions><Button onClick={() => setDeleteTarget(null)}>Cancel</Button><Button color="error" onClick={confirmDelete}>Delete</Button></DialogActions>
       </Dialog>
       <Snackbar

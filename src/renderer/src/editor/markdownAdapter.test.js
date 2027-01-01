@@ -26,3 +26,11 @@ test('blank lines respect block boundaries and Windows line endings', () => {
   assert.equal(documentToMarkdown(doc), markdown)
   assert.equal(markdownToDocument('\n\n\n').content.length, 3)
 })
+
+test('scene breaks and horizontal rules retain distinct Markdown markers', () => {
+  const markdown = 'Before\n\n***\n\nAfter\n\n---\n\n> ***\n'
+  const doc = markdownToDocument(markdown)
+  assert.equal(doc.content[1].type, 'storySceneBreak')
+  assert.equal(doc.content[3].type, 'horizontalRule')
+  assert.equal(documentToMarkdown(doc), markdown)
+})

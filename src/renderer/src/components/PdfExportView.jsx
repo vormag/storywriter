@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { generateHTML } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { markdownToDocument } from '../editor/markdownAdapter'
-import { StoryImage, StoryPageBreak, StoryTableExtensions } from '../editor/storyExtensions'
+import { StoryImage, StoryPageBreak, StorySceneBreak, StoryTableExtensions } from '../editor/storyExtensions'
 
 const PAGE_SIZES = {
   A4: { width: 794, height: 1123 },
@@ -13,6 +13,7 @@ const mmToPixels = value => Math.round((Number(value) || 0) * 96 / 25.4)
 const extensions = [
   StarterKit.configure({ link: { openOnClick: false } }),
   StoryPageBreak,
+  StorySceneBreak,
   StoryImage,
   ...StoryTableExtensions
 ]
@@ -144,6 +145,7 @@ export default function PdfExportView() {
     .pdf-document .story-image[data-align="left"] { text-align: left; }
     .pdf-document .story-image[data-align="right"] { text-align: right; }
     .pdf-document .story-image img { max-width: 100%; max-height: 720px; object-fit: contain; }
+    .pdf-document .story-scene-break { text-align: center; margin: 1em 0; word-spacing: 0.4em; break-after: avoid; }
     .pdf-document .story-page-break { height: 0; margin: 0; border: 0; break-after: page; }
   `
 

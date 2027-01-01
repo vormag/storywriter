@@ -1,3 +1,4 @@
+import { chapterPath } from '../shared/story.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
@@ -72,8 +73,8 @@ function markdownPath(value, scopes = ['story', 'lore']) {
 
 function storyPath(value) {
   const relative = markdownPath(value, ['story'])
-  if (!/^story\/chapter_\d+\.md$/i.test(relative)) {
-    throw new Error('Story files must be named story/chapter_{number}.md.')
+  if (!chapterPath.test(relative)) {
+    throw new Error('Use chapter_{number}.md inside Story or a Story subfolder.')
   }
   return relative
 }
@@ -159,7 +160,7 @@ const DEFINITIONS = {
     end_line: { type: 'integer', minimum: 1, description: `Last line to read, inclusive. At most ${MAX_READ_LINES} lines per call.` }
   }, ['path', 'start_line', 'end_line']),
   write_story: tool('write_story', 'Create a chapter, or replace the complete contents of an existing chapter only when overwrite is true. Use edit_story for a targeted change.', {
-    path: { type: 'string', description: 'Path matching story/chapter_{number}.md.' },
+    path: { type: 'string', description: 'Path to chapter_{number}.md in story/ or a subfolder.' },
     content: { type: 'string', description: 'Markdown content to write.' },
     overwrite: { type: 'boolean', description: 'Set to true only to replace an existing file. Defaults to false.' }
   }, ['path', 'content']),
@@ -169,7 +170,7 @@ const DEFINITIONS = {
     overwrite: { type: 'boolean', description: 'Set to true only to replace an existing file. Defaults to false.' }
   }, ['path', 'content']),
   edit_story: tool('edit_story', 'Replace exact existing text in a story chapter. Read the file first and copy old_text exactly, including whitespace and newlines. Fails if old_text is absent or ambiguous unless replace_all is true.', {
-    path: { type: 'string', description: 'Path matching story/chapter_{number}.md.' },
+    path: { type: 'string', description: 'Path to chapter_{number}.md in story/ or a subfolder.' },
     old_text: { type: 'string', description: 'Exact text to replace, copied from the current file. Cannot be empty.' },
     new_text: { type: 'string', description: 'Replacement text; may be empty to delete old_text.' },
     replace_all: { type: 'boolean', description: 'Replace every non-overlapping occurrence. Defaults to false.' }

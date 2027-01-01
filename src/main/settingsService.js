@@ -107,3 +107,25 @@ export async function updateWorkspacePreferences(root, payload = {}) {
     return next
   })
 }
+
+export function remapDocumentViews(root, moves) {
+  return mutateSettings(async () => {
+    const settings = await readSettings()
+    const recent = settings.recentProjects.find(item => item.path === root)
+    if (!recent) return
+    const views = recent.workspace?.documentViews
+    if (views) {
+      const next = { ...views }
+      for (const [from, to] of moves) {
+        delete next[from]
+        delete next[to]
+      }
+      for (const [from, to] of moves) {
+        if (views[from]) next[to] = views[from]
+      }
+      recent.workspace.documentViews = next
+    }
+    recent.lastDocument = moves.get(recent.lastDocument) ?? recent.lastDocument
+    await writeSettings(settings)
+  })
+}

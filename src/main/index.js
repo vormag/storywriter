@@ -95,7 +95,7 @@ function registerIpc() {
   ipcMain.handle('project:refresh', () => refreshProject())
   ipcMain.handle('project:search', (_event, query) => searchProject(query))
   ipcMain.handle('images:encounter', (_event, kind) => chooseAndImportAssets(mainWindow, kind))
-  ipcMain.handle('images:upload', (_event, single) => chooseAndImportAssets(mainWindow, null, single))
+  ipcMain.handle('images:upload', (_event, single, folder) => chooseAndImportAssets(mainWindow, null, single, folder))
   ipcMain.handle('workspace:update', (_event, payload) => updateWorkspacePreferences(payload))
   ipcMain.handle('project:updateTypography', (_event, payload) => updateProjectTypography(payload))
   ipcMain.handle('git:run', (_event, payload) => runGit(payload))
